@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D5C48"/>
+      <stop offset="100%" stop-color="#042A22"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F2D794"/>
+      <stop offset="100%" stop-color="#C49A45"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="none" stroke="url(#gold)" stroke-width="6" opacity="0.7"/>
+  <!-- Stylized family tree emblem -->
+  <g stroke="url(#gold)" stroke-width="18" stroke-linecap="round" fill="none">
+    <path d="M256 156 V256"/>
+    <path d="M148 336 C148 268, 256 268, 256 232"/>
+    <path d="M364 336 C364 268, 256 268, 256 232"/>
+    <path d="M256 256 V356"/>
+  </g>
+  <circle cx="256" cy="132" r="34" fill="url(#gold)"/>
+  <circle cx="148" cy="356" r="28" fill="#FDFBF7" stroke="url(#gold)" stroke-width="10"/>
+  <circle cx="256" cy="376" r="28" fill="#FDFBF7" stroke="url(#gold)" stroke-width="10"/>
+  <circle cx="364" cy="356" r="28" fill="#FDFBF7" stroke="url(#gold)" stroke-width="10"/>
+</svg>

@@ -1,0 +1,21 @@
+{
+  "name": "شجره‌نگار — ساخت شجره‌نامه و تبدیل به کتاب",
+  "short_name": "شجره‌نگار",
+  "description": "وب‌اپلیکیشن فارسی ساخت شجره‌نامه تعاملی و تبدیل به کتاب قابل چاپ PDF",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#094335",
+  "background_color": "#FDFBF7",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,5 +1,14 @@
-import React, { useMemo } from 'react';
-import { Download, FileText, Printer, Sliders } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileText,
+  Layers,
+  Printer,
+  Sliders,
+  Smartphone,
+} from 'lucide-react';
 import { BookSettings, CoverTheme, PageSize, Person } from '../types/family';
 import { compileBook } from '../utils/bookEngine';
 import { computeTreeLayout } from '../utils/layoutEngine';
@@ -34,10 +43,11 @@ const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string
   },
 ];
 
-const PAGE_SIZES: { id: PageSize; label: string; mm: string }[] = [
-  { id: 'A4', label: 'A4 (استاندارد)', mm: '210mm 297mm' },
-  { id: 'B5', label: 'B5 (وزیری)', mm: '176mm 250mm' },
-  { id: 'A5', label: 'A5 (رقعی)', mm: '148mm 210mm' },
+// Approximate CSS pixel dimensions at 96dpi for responsive scaling on Android & narrow screens
+const PAGE_SIZES: { id: PageSize; label: string; mm: string; pxW: number; pxH: number }[] = [
+  { id: 'A4', label: 'A4 (استاندارد)', mm: '210mm 297mm', pxW: 794, pxH: 1123 },
+  { id: 'B5', label: 'B5 (وزیری)', mm: '176mm 250mm', pxW: 665, pxH: 945 },
+  { id: 'A5', label: 'A5 (رقعی)', mm: '148mm 210mm', pxW: 559, pxH: 794 },
 ];
 
 export const BookStudio: React.FC<BookStudioProps> = ({
@@ -47,6 +57,33 @@ export const BookStudio: React.FC<BookStudioProps> = ({
 }) => {
   const layout = useMemo(() => computeTreeLayout(people), [people]);
   const compiled = useMemo(() => compileBook(people, settings), [people, settings]);
+
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(360);
+  const [mobileSection, setMobileSection] = useState<'preview' | 'settings'>('preview');
+  const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
+  const [activePageIndex, setActivePageIndex] = useState(0);
+
+  // Measure preview container width so pages fit Android screens with zero horizontal overflow
+  useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el) return;
+    const updateWidth = () => {
+      const w = el.clientWidth;
+      if (w > 0) setContainerWidth(w);
+    };
+    updateWidth();
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [mobileSection]);
+
+  // Clamp activePageIndex when page count changes
+  useEffect(() => {
+    if (activePageIndex >= compiled.pages.length) {
+      setActivePageIndex(Math.max(0, compiled.pages.length - 1));
+    }
+  }, [compiled.pages.length, activePageIndex]);
 
   const update = <K extends keyof BookSettings>(key: K, value: BookSettings[K]) => {
     onUpdateSettings({ ...settings, [key]: value });
@@ -61,46 +98,85 @@ export const BookStudio: React.FC<BookStudioProps> = ({
     downloadSvgFile(svg, `shajareh-${settings.familyName || 'tree'}.svg`);
   };
 
-  const selectedPageSizeMm =
-    PAGE_SIZES.find((s) => s.id === settings.pageSize)?.mm ?? '210mm 297mm';
+  const sizeMeta = PAGE_SIZES.find((s) => s.id === settings.pageSize) ?? PAGE_SIZES[0];
+  const previewScale = Math.min(1, Math.max(0.28, (containerWidth - 8) / sizeMeta.pxW));
+  const scaledW = Math.round(sizeMeta.pxW * previewScale);
+  const scaledH = Math.round(sizeMeta.pxH * previewScale);
+
+  const visiblePages =
+    viewMode === 'single' && compiled.pages.length > 0
+      ? [compiled.pages[Math.min(activePageIndex, compiled.pages.length - 1)]]
+      : compiled.pages;
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-5 pb-24 md:pb-10">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10">
       {/* Dynamic @page rule matching selected paper size */}
-      <style>{`@media print { @page { size: ${selectedPageSizeMm}; margin: 0; } }`}</style>
+      <style>{`@media print { @page { size: ${sizeMeta.mm}; margin: 0; } }`}</style>
 
       {/* Top action banner (hidden in print) */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-6 p-4 rounded-2xl bg-gradient-to-l from-emerald-900 to-emerald-950 text-white shadow-md">
+      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6 p-4 rounded-2xl bg-gradient-to-l from-emerald-900 to-emerald-950 text-white shadow-md">
         <div>
-          <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
-            <FileText className="w-5 h-5 text-gold-400" />
+          <h2 className="text-base sm:text-xl font-extrabold flex items-center gap-2">
+            <FileText className="w-5 h-5 text-gold-400 shrink-0" />
             استودیو کتاب و خروجی چاپی PDF
           </h2>
           <p className="text-xs sm:text-sm text-emerald-100/80 mt-1">
-            تعداد کل صفحات کتاب: {toPersianDigits(compiled.pages.length)} صفحه ({settings.pageSize})
+            {toPersianDigits(compiled.pages.length)} صفحه ({settings.pageSize}) • آماده ذخیره PDF در موبایل و دسکتاپ
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={handleDownloadSvg}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold border border-white/20 transition-colors"
-          >
-            <Download className="w-4 h-4" />
-            دانلود تصویر SVG شجره‌نامه
-          </button>
-          <button
             onClick={handlePrintPdf}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-600 text-emerald-950 text-xs sm:text-sm font-extrabold shadow-sm transition-colors"
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-600 text-emerald-950 text-xs sm:text-sm font-extrabold shadow-sm transition-colors"
           >
             <Printer className="w-4 h-4" />
-            چاپ / ذخیره کتاب PDF
+            چاپ / ذخیره PDF
+          </button>
+          <button
+            onClick={handleDownloadSvg}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold border border-white/20 transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            دانلود SVG
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Controls Sidebar (hidden in print) */}
-        <aside className="no-print lg:col-span-4 space-y-4 bg-white dark:bg-stone-900 p-4 sm:p-5 rounded-3xl border border-ivory-300 dark:border-stone-800 shadow-xs">
+      {/* Android/Mobile switcher between Preview and Settings */}
+      <div className="no-print lg:hidden grid grid-cols-2 gap-1.5 p-1 mb-4 rounded-2xl bg-ivory-200/80 dark:bg-stone-900 border border-ivory-300 dark:border-stone-800">
+        <button
+          type="button"
+          onClick={() => setMobileSection('preview')}
+          className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+            mobileSection === 'preview'
+              ? 'bg-emerald-800 text-white shadow-sm'
+              : 'text-stone-600 dark:text-stone-300'
+          }`}
+        >
+          <Smartphone className="w-4 h-4" />
+          پیش‌نمایش کتاب ({toPersianDigits(compiled.pages.length)})
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileSection('settings')}
+          className={`flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+            mobileSection === 'settings'
+              ? 'bg-emerald-800 text-white shadow-sm'
+              : 'text-stone-600 dark:text-stone-300'
+          }`}
+        >
+          <Sliders className="w-4 h-4" />
+          تنظیمات و جلد کتاب
+        </button>
+      </div>
+
+      <div className="no-print grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Controls Sidebar */}
+        <aside
+          className={`lg:col-span-4 space-y-4 bg-white dark:bg-stone-900 p-4 sm:p-5 rounded-3xl border border-ivory-300 dark:border-stone-800 shadow-xs ${
+            mobileSection === 'settings' ? 'block' : 'hidden lg:block'
+          }`}
+        >
           <div className="flex items-center gap-2 pb-2 border-b border-ivory-200 dark:border-stone-800">
             <Sliders className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
             <h3 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
@@ -254,7 +330,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
                 ).map(([key, label]) => (
                   <label
                     key={key}
-                    className="flex items-center justify-between p-2 rounded-xl bg-ivory-50 dark:bg-stone-950 border border-ivory-200 dark:border-stone-800 cursor-pointer"
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-ivory-50 dark:bg-stone-950 border border-ivory-200 dark:border-stone-800 cursor-pointer"
                   >
                     <span className="font-medium text-stone-700 dark:text-stone-200">
                       {label}
@@ -272,24 +348,107 @@ export const BookStudio: React.FC<BookStudioProps> = ({
           </div>
         </aside>
 
-        {/* Live Multi-Page Preview & Print Target */}
-        <section className="lg:col-span-8 print-only-book">
-          <div className="no-print mb-3 flex items-center justify-between text-xs text-stone-500 dark:text-stone-400">
-            <span>پیش‌نمایش زنده صفحات کتاب (برای خروجی PDF دکمه بالا را بزنید)</span>
-            <span>{toPersianDigits(compiled.pages.length)} صفحه</span>
+        {/* Responsive Live Multi-Page Preview (fits Android width cleanly!) */}
+        <section
+          className={`lg:col-span-8 ${
+            mobileSection === 'preview' ? 'block' : 'hidden lg:block'
+          }`}
+        >
+          {/* View mode & page pager bar */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('single')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  viewMode === 'single'
+                    ? 'bg-emerald-800 text-white'
+                    : 'bg-ivory-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                تک‌صفحه‌ای
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('all')}
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                  viewMode === 'all'
+                    ? 'bg-emerald-800 text-white'
+                    : 'bg-ivory-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                همه صفحات
+              </button>
+            </div>
+
+            {viewMode === 'single' && compiled.pages.length > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={activePageIndex <= 0}
+                  onClick={() => setActivePageIndex((i) => Math.max(0, i - 1))}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 text-xs font-bold disabled:opacity-40"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                  قبلی
+                </button>
+                <span className="text-xs font-bold text-stone-700 dark:text-stone-200 px-1">
+                  {toPersianDigits(activePageIndex + 1)} / {toPersianDigits(compiled.pages.length)}
+                </span>
+                <button
+                  type="button"
+                  disabled={activePageIndex >= compiled.pages.length - 1}
+                  onClick={() =>
+                    setActivePageIndex((i) => Math.min(compiled.pages.length - 1, i + 1))
+                  }
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 text-xs font-bold disabled:opacity-40"
+                >
+                  بعدی
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              </div>
+            )}
           </div>
 
-          <div className="overflow-x-auto pb-6">
-            <div className="book-preview-scaler flex flex-col items-center gap-6 min-w-fit mx-auto">
-              <BookPages
-                pages={compiled.pages}
-                people={people}
-                settings={settings}
-                layout={layout}
-              />
-            </div>
+          {/* Scaled Preview Container */}
+          <div ref={previewContainerRef} className="w-full flex flex-col items-center gap-5">
+            {visiblePages.map((page) => (
+              <div
+                key={`preview-${page.kind}-${page.pageNumber}`}
+                style={{ width: scaledW, height: scaledH }}
+                className="relative overflow-hidden rounded-lg shadow-lg"
+              >
+                <div
+                  style={{
+                    width: sizeMeta.pxW,
+                    height: sizeMeta.pxH,
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: 'top right',
+                  }}
+                  className="absolute top-0 right-0"
+                >
+                  <BookPages
+                    pages={[page]}
+                    people={people}
+                    settings={settings}
+                    layout={layout}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </section>
+      </div>
+
+      {/* Dedicated full-resolution print container (hidden on screen, printed cleanly in PDF) */}
+      <div className="print-only-full-book">
+        <BookPages
+          pages={compiled.pages}
+          people={people}
+          settings={settings}
+          layout={layout}
+        />
       </div>
     </div>
   );

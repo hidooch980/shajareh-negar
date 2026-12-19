@@ -184,7 +184,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-8rem)] md:h-[calc(100vh-4rem)] relative">
+    <div className="flex flex-col h-[calc(100dvh-7.5rem)] md:h-[calc(100dvh-4rem)] relative">
       {/* Top toolbar: stats + search + add root */}
       <div className="px-3 sm:px-6 py-2.5 border-b border-ivory-300/70 dark:border-stone-800 bg-ivory-100/70 dark:bg-stone-900/70 flex flex-wrap items-center justify-between gap-2.5">
         {/* Stats chips */}

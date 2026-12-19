@@ -6,13 +6,20 @@
   html {
     font-family: 'Vazirmatn', Tahoma, Arial, sans-serif;
     scroll-behavior: smooth;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
   }
 }
 
 /* Custom subtle scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -63,7 +70,11 @@
   height: 210mm;
 }
 
-/* Print / Save as PDF rules */
+.print-only-full-book {
+  display: none;
+}
+
+/* Print / Save as PDF rules (Desktop & Android Chrome) */
 @media print {
   * {
     -webkit-print-color-adjust: exact !important;
@@ -83,30 +94,13 @@
     display: none !important;
   }
 
-  .print-only-book {
+  .print-only-full-book {
     display: block !important;
     position: static !important;
     width: auto !important;
     padding: 0 !important;
     margin: 0 !important;
     background: #ffffff !important;
-  }
-
-  .book-preview-scaler {
-    transform: none !important;
-    width: auto !important;
-    height: auto !important;
-    margin: 0 !important;
-    gap: 0 !important;
-  }
-
-  .book-page-wrapper {
-    margin: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-    transform: none !important;
-    width: auto !important;
-    height: auto !important;
   }
 
   .book-page-sheet {
