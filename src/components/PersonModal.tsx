@@ -36,6 +36,8 @@ interface PersonModalProps {
   onClose: () => void;
   onSubmit: (values: PersonFormValues) => void;
   onDelete?: () => void;
+  canEditStructure?: boolean;
+  canEditNarrative?: boolean;
 }
 
 export const PersonModal: React.FC<PersonModalProps> = ({
@@ -52,7 +54,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   onClose,
   onSubmit,
   onDelete,
+  canEditStructure = true,
+  canEditNarrative = true,
 }) => {
+  const isNarratorOnly = mode === 'edit' && !canEditStructure && canEditNarrative;
   const [fullName, setFullName] = useState('');
   const [nickname, setNickname] = useState('');
   const [gender, setGender] = useState<Gender>(defaultGender);
@@ -193,6 +198,12 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+          {isNarratorOnly && (
+            <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold leading-relaxed">
+              حالت راوی خاطرات: شما می‌توانید تصویر، زندگی‌نامه و خاطرات این عضو را ویرایش و تکمیل کنید. مشخصات ساختاری و نسبت‌های والدین فقط توسط مدیر یا ویرایشگر قابل تغییر است.
+            </div>
+          )}
+
           {/* Photo Upload Row */}
           <div className="flex items-center gap-4 p-3 rounded-2xl bg-white dark:bg-stone-950 border border-ivory-300/80 dark:border-stone-800">
             {photo ? (
@@ -235,6 +246,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           </div>
 
+          <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
           {/* Name & Nickname */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -475,6 +487,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             />
           </div>
 
+          </fieldset>
+
           {/* Biography */}
           <div>
             <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
@@ -491,7 +505,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
           {/* Footer actions */}
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">
-            {mode === 'edit' && onDelete ? (
+            {mode === 'edit' && canEditStructure && onDelete ? (
               confirmDelete ? (
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-rose-600 font-semibold">حذف قطعی شود؟</span>

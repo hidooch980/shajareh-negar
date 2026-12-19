@@ -8,10 +8,13 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Mail,
   Trash2,
   Upload,
+  UserPlus,
 } from 'lucide-react';
-import { FamilyProject, Person } from '../types/family';
+import { FamilyProject, Person, ProjectCollaborator } from '../types/family';
+import { ROLE_META } from '../utils/permissions';
 import { CsvImportPanel } from './CsvImportPanel';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
@@ -31,6 +34,10 @@ interface ProjectsManagerProps {
   lastSyncedAt: string | null;
   onOpenAuth: () => void;
   onSyncNow: () => Promise<void>;
+  pendingInvites?: ProjectCollaborator[];
+  onAcceptInvite?: (invite: ProjectCollaborator) => Promise<void>;
+  onOpenCollaborators?: (projectId?: string) => void;
+  canImportCsv?: boolean;
 }
 
 export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
@@ -47,7 +54,12 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   lastSyncedAt,
   onOpenAuth,
   onSyncNow,
+  pendingInvites = [],
+  onAcceptInvite,
+  onOpenCollaborators,
+  canImportCsv = true,
 }) => {
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -248,8 +260,66 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
         </div>
       </div>
 
+      {/* Incoming Pending Invitations */}
+      {pendingInvites.length > 0 && onAcceptInvite && (
+        <div className="p-4 sm:p-5 rounded-3xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 space-y-3">
+          <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-extrabold text-sm">
+            <Mail className="w-5 h-5" />
+            دعوت‌نامه‌های دریافتی برای شما ({toPersianDigits(pendingInvites.length)})
+          </div>
+          <div className="space-y-2">
+            {pendingInvites.map((inv) => (
+              <div
+                key={inv.id}
+                className="p-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-amber-200 dark:border-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-stone-900 dark:text-stone-100">
+                      {inv.projectName || 'شجره‌نامه خانوادگی'}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${ROLE_META[inv.role].badgeClass}`}
+                    >
+                      نقش: {ROLE_META[inv.role].label}
+                    </span>
+                  </div>
+                  {inv.note && (
+                    <p className="text-xs text-stone-500 dark:text-stone-400">{inv.note}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={acceptingId === inv.id}
+                  onClick={async () => {
+                    setAcceptingId(inv.id);
+                    try {
+                      await onAcceptInvite(inv);
+                      setStatusMessage({
+                        type: 'ok',
+                        text: `با موفقیت به شجره‌نامه «${inv.projectName || 'خانوادگی'}» پیوستید.`,
+                      });
+                    } catch {
+                      setStatusMessage({
+                        type: 'err',
+                        text: 'پذیرش دعوت‌نامه با خطا مواجه شد. لطفاً دوباره تلاش کنید.',
+                      });
+                    } finally {
+                      setAcceptingId(null);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-60 text-white text-xs font-bold shrink-0"
+                >
+                  {acceptingId === inv.id ? 'در حال پیوستن...' : 'پذیرش دعوت و پیوستن'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Bulk CSV / Excel Import */}
-      {activeProject && (
+      {activeProject && canImportCsv && (
         <CsvImportPanel
           existingPeople={activeProject.people}
           onImportPeople={(merged, added) => {
@@ -270,6 +340,8 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {projects.map((proj) => {
             const isActive = proj.id === activeProjectId;
+            const role = proj.accessRole ?? 'owner';
+            const isOwner = role === 'owner';
             return (
               <div
                 key={proj.id}
@@ -290,6 +362,13 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                         فعال
                       </span>
                     )}
+                    {!isOwner && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${ROLE_META[role].badgeClass}`}
+                      >
+                        مشترک • {ROLE_META[role].shortLabel}
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
                     {toPersianDigits(proj.people.length)} عضو • قطع کتاب: {proj.bookSettings.pageSize}
@@ -305,7 +384,16 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                       باز کردن
                     </button>
                   )}
-                  {projects.length > 1 && (
+                  {isOwner && onOpenCollaborators && (
+                    <button
+                      onClick={() => onOpenCollaborators(proj.id)}
+                      title="دعوت راوی‌ها و سطح دسترسی"
+                      className="p-2 rounded-xl text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isOwner && projects.length > 1 && (
                     <button
                       onClick={() => onDeleteProject(proj.id)}
                       title="حذف پروژه"

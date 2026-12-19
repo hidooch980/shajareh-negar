@@ -21,6 +21,7 @@ interface MemoriesViewProps {
   onAddGalleryItem: (item: GalleryItem) => void;
   onDeleteGalleryItem: (id: string) => void;
   onJumpToTree: (personId: string) => void;
+  canEditGallery?: boolean;
 }
 
 export const MemoriesView: React.FC<MemoriesViewProps> = ({
@@ -29,6 +30,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   onAddGalleryItem,
   onDeleteGalleryItem,
   onJumpToTree,
+  canEditGallery = true,
 }) => {
   const [subTab, setSubTab] = useState<'timeline' | 'gallery'>('timeline');
   const [eventFilter, setEventFilter] = useState<'all' | TimelineEventType>('all');
@@ -233,16 +235,18 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
       {/* Gallery Tab */}
       {subTab === 'gallery' && (
         <div className="space-y-4">
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setShowUpload((v) => !v)}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
-            >
-              <ImagePlus className="w-4 h-4" />
-              {showUpload ? 'بستن فرم افزودن' : 'افزودن عکس خانوادگی'}
-            </button>
-          </div>
+          {canEditGallery && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowUpload((v) => !v)}
+                className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
+              >
+                <ImagePlus className="w-4 h-4" />
+                {showUpload ? 'بستن فرم افزودن' : 'افزودن عکس خانوادگی'}
+              </button>
+            </div>
+          )}
 
           {showUpload && (
             <form
@@ -435,16 +439,18 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                         </div>
                       )}
                     </div>
-                    <div className="mt-3 pt-2 border-t border-ivory-200 dark:border-stone-800 flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => onDeleteGalleryItem(item.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        حذف
-                      </button>
-                    </div>
+                    {canEditGallery && (
+                      <div className="mt-3 pt-2 border-t border-ivory-200 dark:border-stone-800 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => onDeleteGalleryItem(item.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          حذف
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}

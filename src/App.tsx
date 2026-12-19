@@ -1,6 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { AppTab, BookSettings, FamilyProject, GalleryItem, Gender, Person } from './types/family';
+import { GitBranch, Mail, X } from 'lucide-react';
+import {
+  AppTab,
+  BookSettings,
+  FamilyProject,
+  GalleryItem,
+  Gender,
+  Person,
+  ProjectCollaborator,
+} from './types/family';
 import { createSampleProject } from './data/sampleFamily';
 import {
   createEmptyProject,
@@ -19,12 +28,20 @@ import {
 } from './utils/treeOps';
 import { supabase } from './lib/supabase';
 import {
+  acceptProjectInviteByToken,
   CloudSyncStatus,
   deleteCloudProject,
   fetchCloudProjects,
+  fetchIncomingPendingInvites,
   mergeProjectsByTimestamp,
+  translateInviteError,
   upsertCloudProjects,
 } from './utils/cloudSync';
+import {
+  extractInviteTokenFromUrl,
+  getProjectPermissions,
+  ROLE_META,
+} from './utils/permissions';
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
 import { MembersDirectory } from './components/MembersDirectory';
@@ -34,6 +51,9 @@ import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
 import { AuthModal } from './components/AuthModal';
+import { CollaboratorsModal } from './components/CollaboratorsModal';
+
+const PENDING_INVITE_STORAGE_KEY = 'shajareh_pending_invite_token';
 
 type ModalState =
   | { open: false }
@@ -64,19 +84,52 @@ export const App: React.FC = () => {
   // Supabase Auth & Cloud Sync state
   const [user, setUser] = useState<User | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
+  // Invitations & delegation state
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const fromUrl = extractInviteTokenFromUrl(window.location.search);
+    if (fromUrl) {
+      try {
+        window.sessionStorage.setItem(PENDING_INVITE_STORAGE_KEY, fromUrl);
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('invite');
+        window.history.replaceState({}, '', cleanUrl.toString());
+      } catch {
+        // Ignore storage/history restrictions
+      }
+      return fromUrl;
+    }
+    try {
+      return window.sessionStorage.getItem(PENDING_INVITE_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const [pendingInvites, setPendingInvites] = useState<ProjectCollaborator[]>([]);
+  const [inviteNotice, setInviteNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+
   const projectsRef = useRef<FamilyProject[]>(projects);
   projectsRef.current = projects;
   const skipNextAutoSyncRef = useRef(false);
   const hasInitialSyncCompletedRef = useRef(false);
+  const acceptingTokenRef = useRef(false);
 
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
     [projects, activeProjectId]
+  );
+
+  const activePermissions = useMemo(
+    () => getProjectPermissions(activeProject?.accessRole ?? 'owner', activeProject?.branchRootId),
+    [activeProject?.accessRole, activeProject?.branchRootId]
   );
 
   useEffect(() => {
@@ -94,11 +147,14 @@ export const App: React.FC = () => {
     saveThemePreference(darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  const performCloudSync = useCallback(async (userId: string) => {
+  const performCloudSync = useCallback(async (userId: string, userEmail?: string | null) => {
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      const cloudProjects = await fetchCloudProjects(userId);
+      const [cloudProjects, incoming] = await Promise.all([
+        fetchCloudProjects(userId),
+        userEmail ? fetchIncomingPendingInvites(userEmail).catch(() => []) : Promise.resolve([]),
+      ]);
       const { merged, toUpload } = mergeProjectsByTimestamp(projectsRef.current, cloudProjects);
 
       if (toUpload.length > 0) {
@@ -107,6 +163,7 @@ export const App: React.FC = () => {
 
       skipNextAutoSyncRef.current = true;
       setProjects(merged.length > 0 ? merged : [createSampleProject()]);
+      setPendingInvites(incoming);
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
       hasInitialSyncCompletedRef.current = true;
@@ -115,6 +172,46 @@ export const App: React.FC = () => {
       setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
     }
   }, []);
+
+  // Automatically accept a pending ?invite=<token> once signed in
+  const processPendingInviteToken = useCallback(
+    async (currentUser: User, token: string) => {
+      if (acceptingTokenRef.current) return;
+      acceptingTokenRef.current = true;
+      try {
+        const res = await acceptProjectInviteByToken(token);
+        try {
+          window.sessionStorage.removeItem(PENDING_INVITE_STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        setPendingInviteToken(null);
+        await performCloudSync(currentUser.id, currentUser.email);
+        const joinedId = res.role === 'owner' ? undefined : `shared-${res.projectId}`;
+        if (joinedId) {
+          setActiveProjectId(joinedId);
+        }
+        setInviteNotice({
+          type: 'ok',
+          text: `با موفقیت با نقش «${ROLE_META[res.role].label}» به شجره‌نامه «${res.projectName || 'خانوادگی'}» پیوستید.`,
+        });
+      } catch (err) {
+        try {
+          window.sessionStorage.removeItem(PENDING_INVITE_STORAGE_KEY);
+        } catch {
+          // Ignore storage error
+        }
+        setPendingInviteToken(null);
+        setInviteNotice({
+          type: 'err',
+          text: translateInviteError(err instanceof Error ? err.message : ''),
+        });
+      } finally {
+        acceptingTokenRef.current = false;
+      }
+    },
+    [performCloudSync]
+  );
 
   // Listen to Supabase Auth session & recovery events
   useEffect(() => {
@@ -125,7 +222,7 @@ export const App: React.FC = () => {
       const currentUser = data.session?.user ?? null;
       setUser(currentUser);
       if (currentUser) {
-        void performCloudSync(currentUser.id);
+        void performCloudSync(currentUser.id, currentUser.email);
       }
     });
 
@@ -139,12 +236,13 @@ export const App: React.FC = () => {
       }
 
       if (nextUser && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
-        void performCloudSync(nextUser.id);
+        void performCloudSync(nextUser.id, nextUser.email);
       } else if (!nextUser) {
         hasInitialSyncCompletedRef.current = false;
         setSyncStatus('idle');
         setLastSyncedAt(null);
         setSyncError(null);
+        setPendingInvites([]);
       }
     });
 
@@ -153,6 +251,13 @@ export const App: React.FC = () => {
       listener.subscription.unsubscribe();
     };
   }, [performCloudSync]);
+
+  // Trigger pending invite acceptance whenever user signs in with a saved token
+  useEffect(() => {
+    if (user && pendingInviteToken) {
+      void processPendingInviteToken(user, pendingInviteToken);
+    }
+  }, [user, pendingInviteToken, processPendingInviteToken]);
 
   // Debounced automatic cloud sync on project edits while signed in
   useEffect(() => {
@@ -179,7 +284,7 @@ export const App: React.FC = () => {
   }, [projects, user]);
 
   const mutateActiveProject = (updater: (proj: FamilyProject) => FamilyProject) => {
-    if (!activeProject) return;
+    if (!activeProject || activePermissions.isReadOnly) return;
     setProjects((prev) =>
       prev.map((p) =>
         p.id === activeProject.id
@@ -191,6 +296,67 @@ export const App: React.FC = () => {
 
   const handleModalSubmit = (values: PersonFormValues) => {
     if (!activeProject || !modalState.open) return;
+
+    if (modalState.kind === 'edit') {
+      const canEditStructure = activePermissions.canEditPersonStructure(
+        activeProject.people,
+        modalState.person.id
+      );
+      const canEditNarrative = activePermissions.canEditPersonNarrative(
+        activeProject.people,
+        modalState.person.id
+      );
+      if (!canEditStructure && !canEditNarrative) {
+        setModalState({ open: false });
+        return;
+      }
+
+      if (!canEditStructure && canEditNarrative) {
+        // Narrator mode: strictly update photo and biography only
+        mutateActiveProject((proj) => ({
+          ...proj,
+          people: proj.people.map((p) =>
+            p.id === modalState.person.id
+              ? {
+                  ...p,
+                  photo: values.photo,
+                  biography: values.biography || undefined,
+                }
+              : p
+          ),
+        }));
+        setModalState({ open: false });
+        return;
+      }
+
+      const cleanFields = {
+        fullName: values.fullName,
+        nickname: values.nickname || undefined,
+        gender: values.gender,
+        birthDate: values.birthDate || undefined,
+        birthPlace: values.birthPlace || undefined,
+        isAlive: values.isAlive,
+        deathDate: values.isAlive ? undefined : values.deathDate || undefined,
+        deathPlace: values.isAlive ? undefined : values.deathPlace || undefined,
+        occupation: values.occupation || undefined,
+        photo: values.photo,
+        biography: values.biography || undefined,
+      };
+
+      mutateActiveProject((proj) => ({
+        ...proj,
+        people: updatePersonWithRelations(
+          proj.people,
+          modalState.person.id,
+          cleanFields,
+          values.fatherId || null,
+          values.motherId || null,
+          values.spouseIds
+        ),
+      }));
+      setModalState({ open: false });
+      return;
+    }
 
     const cleanFields = {
       fullName: values.fullName,
@@ -206,19 +372,11 @@ export const App: React.FC = () => {
       biography: values.biography || undefined,
     };
 
-    if (modalState.kind === 'edit') {
-      mutateActiveProject((proj) => ({
-        ...proj,
-        people: updatePersonWithRelations(
-          proj.people,
-          modalState.person.id,
-          cleanFields,
-          values.fatherId || null,
-          values.motherId || null,
-          values.spouseIds
-        ),
-      }));
-    } else if (modalState.kind === 'relative' && modalState.relation === 'parent') {
+    if (modalState.kind === 'relative' && modalState.relation === 'parent') {
+      if (!activePermissions.canAddRelativeTo(activeProject.people, modalState.targetId, 'parent')) {
+        setModalState({ open: false });
+        return;
+      }
       let createdId = '';
       mutateActiveProject((proj) => {
         const res = addParent(proj.people, modalState.targetId, cleanFields);
@@ -235,6 +393,21 @@ export const App: React.FC = () => {
       });
       if (createdId) setSelectedPersonId(createdId);
     } else {
+      if (
+        modalState.kind === 'relative' &&
+        !activePermissions.canAddRelativeTo(
+          activeProject.people,
+          modalState.targetId,
+          modalState.relation
+        )
+      ) {
+        setModalState({ open: false });
+        return;
+      }
+      if (modalState.kind === 'root' && !activePermissions.canAddRootPerson) {
+        setModalState({ open: false });
+        return;
+      }
       let createdId = '';
       mutateActiveProject((proj) => {
         const res = createPersonWithRelations(
@@ -254,6 +427,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeletePerson = (person: Person) => {
+    if (!activeProject || !activePermissions.canDeletePerson(activeProject.people, person.id)) return;
     mutateActiveProject((proj) => ({
       ...proj,
       people: deletePerson(proj.people, person.id),
@@ -263,10 +437,12 @@ export const App: React.FC = () => {
   };
 
   const handleUpdateBookSettings = (nextSettings: BookSettings) => {
+    if (!activePermissions.canEditBookSettings) return;
     mutateActiveProject((proj) => ({ ...proj, bookSettings: nextSettings }));
   };
 
   const handleAddGalleryItem = (item: GalleryItem) => {
+    if (!activePermissions.canAddGalleryItem) return;
     mutateActiveProject((proj) => ({
       ...proj,
       gallery: [item, ...(proj.gallery ?? [])],
@@ -274,6 +450,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteGalleryItem = (id: string) => {
+    if (!activePermissions.canDeleteGalleryItem) return;
     mutateActiveProject((proj) => ({
       ...proj,
       gallery: (proj.gallery ?? []).filter((g) => g.id !== id),
@@ -312,6 +489,8 @@ export const App: React.FC = () => {
   };
 
   const handleDeleteProject = (id: string) => {
+    const target = projects.find((p) => p.id === id);
+    if (target?.accessRole && target.accessRole !== 'owner') return;
     setProjects((prev) => {
       const next = prev.filter((p) => p.id !== id);
       if (next.length === 0) return [createSampleProject()];
@@ -329,6 +508,14 @@ export const App: React.FC = () => {
     setHighlightedPathIds(null);
   };
 
+  const handleAcceptPendingInvite = async (invite: ProjectCollaborator) => {
+    if (!user) return;
+    const res = await acceptProjectInviteByToken(invite.inviteToken);
+    await performCloudSync(user.id, user.email);
+    setActiveProjectId(`shared-${res.projectId}`);
+    setActiveTab('tree');
+  };
+
   const modalProps = useMemo(() => {
     if (!modalState.open || !activeProject) {
       return {
@@ -338,6 +525,8 @@ export const App: React.FC = () => {
         subtitle: undefined,
         initialPerson: null,
         defaultGender: 'male' as Gender,
+        canEditStructure: true,
+        canEditNarrative: true,
       };
     }
     if (modalState.kind === 'root') {
@@ -348,16 +537,32 @@ export const App: React.FC = () => {
         subtitle: 'مشخصات و زندگی‌نامه عضو را وارد کنید',
         initialPerson: null,
         defaultGender: 'male' as Gender,
+        canEditStructure: true,
+        canEditNarrative: true,
       };
     }
     if (modalState.kind === 'edit') {
+      const canEditStructure = activePermissions.canEditPersonStructure(
+        activeProject.people,
+        modalState.person.id
+      );
+      const canEditNarrative = activePermissions.canEditPersonNarrative(
+        activeProject.people,
+        modalState.person.id
+      );
       return {
         isOpen: true,
         mode: 'edit' as const,
-        title: `ویرایش پرونده ${modalState.person.fullName}`,
-        subtitle: 'تغییرات بلافاصله در نمودار و کتاب اعمال می‌شود',
+        title: canEditStructure
+          ? `ویرایش پرونده ${modalState.person.fullName}`
+          : `ثبت خاطرات و تصویر ${modalState.person.fullName}`,
+        subtitle: canEditStructure
+          ? 'تغییرات بلافاصله در نمودار و کتاب اعمال می‌شود'
+          : 'تغییرات عکس و زندگی‌نامه به‌صورت ابری ذخیره می‌شود',
         initialPerson: modalState.person,
         defaultGender: modalState.person.gender,
+        canEditStructure,
+        canEditNarrative,
       };
     }
     const target = activeProject.people.find((p) => p.id === modalState.targetId);
@@ -401,10 +606,16 @@ export const App: React.FC = () => {
       defaultFatherId,
       defaultMotherId,
       defaultSpouseIds,
+      canEditStructure: true,
+      canEditNarrative: true,
     };
-  }, [modalState, activeProject]);
+  }, [modalState, activeProject, activePermissions]);
 
   if (!activeProject) return null;
+
+  const activeBranchRootPerson = activeProject.branchRootId
+    ? activeProject.people.find((p) => p.id === activeProject.branchRootId)
+    : null;
 
   return (
     <div className="min-h-screen bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100">
@@ -421,7 +632,82 @@ export const App: React.FC = () => {
           setForcePasswordChange(false);
           setAuthModalOpen(true);
         }}
+        onOpenCollaborators={() => setCollaboratorsModalOpen(true)}
+        accessRole={activeProject.accessRole ?? 'owner'}
+        pendingInviteCount={pendingInvites.length}
       />
+
+      {/* Pending invite banner for guests arriving via ?invite= link */}
+      {pendingInviteToken && !user && (
+        <div className="no-print bg-emerald-900 text-ivory-50 px-4 py-2.5 text-xs sm:text-sm">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <Mail className="w-4 h-4 text-gold-400 shrink-0" />
+              <span>
+                شما به همکاری در یک شجره‌نامه خانوادگی دعوت شده‌اید. برای پیوستن، با ایمیل وارد
+                شوید یا ثبت‌نام کنید.
+              </span>
+            </div>
+            <button
+              onClick={() => {
+                setForcePasswordChange(false);
+                setAuthModalOpen(true);
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-gold-500 hover:bg-gold-600 text-emerald-950 text-xs font-extrabold"
+            >
+              ورود با ایمیل و پذیرش دعوت
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Invite result toast */}
+      {inviteNotice && (
+        <div
+          className={`no-print px-4 py-2.5 text-xs sm:text-sm font-semibold border-b ${
+            inviteNotice.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/70 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <span>{inviteNotice.text}</span>
+            <button
+              onClick={() => setInviteNotice(null)}
+              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Shared project role & branch indicator bar */}
+      {activeProject.accessRole && activeProject.accessRole !== 'owner' && (
+        <div className="no-print bg-ivory-100/90 dark:bg-stone-900/90 border-b border-ivory-300 dark:border-stone-800 px-4 py-1.5 text-xs">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${ROLE_META[activeProject.accessRole].badgeClass}`}
+              >
+                پروژه مشترک • {ROLE_META[activeProject.accessRole].label}
+              </span>
+              {activeBranchRootPerson && (
+                <span className="inline-flex items-center gap-1 text-stone-600 dark:text-stone-300 font-semibold">
+                  <GitBranch className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  محدوده ویرایش: شاخه {activeBranchRootPerson.fullName} و فرزندانش
+                </span>
+              )}
+            </div>
+            <button
+              onClick={() => setCollaboratorsModalOpen(true)}
+              className="text-[11px] font-bold text-emerald-800 dark:text-emerald-400 hover:underline"
+            >
+              جزئیات دسترسی
+            </button>
+          </div>
+        </div>
+      )}
 
       <main>
         {activeTab === 'tree' && (
@@ -443,6 +729,7 @@ export const App: React.FC = () => {
             highlightedPathIds={highlightedPathIds}
             onClearHighlightedPath={() => setHighlightedPathIds(null)}
             onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
+            permissions={activePermissions}
           />
         )}
 
@@ -457,6 +744,7 @@ export const App: React.FC = () => {
             onAddRootPerson={() => setModalState({ open: true, kind: 'root' })}
             onOpenKinship={() => setKinshipModal({ open: true, initialId: selectedPersonId })}
             onOpenCsvImport={() => setActiveTab('projects')}
+            permissions={activePermissions}
           />
         )}
 
@@ -470,6 +758,7 @@ export const App: React.FC = () => {
               setActiveTab('tree');
               setFocusRequest({ personId, nonce: Date.now() });
             }}
+            canEditGallery={activePermissions.canAddGalleryItem}
           />
         )}
 
@@ -496,6 +785,7 @@ export const App: React.FC = () => {
             onImportProject={handleImportProject}
             onDeleteProject={handleDeleteProject}
             onCsvImportPeople={(mergedPeople) => {
+              if (!activePermissions.canImportCsv) return;
               mutateActiveProject((proj) => ({ ...proj, people: mergedPeople }));
             }}
             userEmail={user?.email ?? null}
@@ -506,8 +796,17 @@ export const App: React.FC = () => {
               setAuthModalOpen(true);
             }}
             onSyncNow={async () => {
-              if (user) await performCloudSync(user.id);
+              if (user) await performCloudSync(user.id, user.email);
             }}
+            pendingInvites={pendingInvites}
+            onAcceptInvite={handleAcceptPendingInvite}
+            onOpenCollaborators={(projId) => {
+              if (projId && projId !== activeProject.id) {
+                setActiveProjectId(projId);
+              }
+              setCollaboratorsModalOpen(true);
+            }}
+            canImportCsv={activePermissions.canImportCsv}
           />
         )}
       </main>
@@ -518,7 +817,9 @@ export const App: React.FC = () => {
         onClose={() => setModalState({ open: false })}
         onSubmit={handleModalSubmit}
         onDelete={
-          modalState.open && modalState.kind === 'edit'
+          modalState.open &&
+          modalState.kind === 'edit' &&
+          activePermissions.canDeletePerson(activeProject.people, modalState.person.id)
             ? () => handleDeletePerson(modalState.person)
             : undefined
         }
@@ -551,7 +852,23 @@ export const App: React.FC = () => {
         syncError={syncError}
         projectCount={projects.length}
         onSyncNow={async () => {
-          if (user) await performCloudSync(user.id);
+          if (user) await performCloudSync(user.id, user.email);
+        }}
+      />
+
+      <CollaboratorsModal
+        isOpen={collaboratorsModalOpen}
+        onClose={() => setCollaboratorsModalOpen(false)}
+        user={user}
+        project={activeProject}
+        onProjectCloudIdResolved={(localId, resolvedCloudId) => {
+          setProjects((prev) =>
+            prev.map((p) => (p.id === localId ? { ...p, cloudId: resolvedCloudId } : p))
+          );
+        }}
+        onOpenAuth={() => {
+          setForcePasswordChange(false);
+          setAuthModalOpen(true);
         }}
       />
     </div>

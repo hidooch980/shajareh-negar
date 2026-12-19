@@ -1,5 +1,25 @@
 export type Gender = 'male' | 'female';
 
+export type CollaboratorRole = 'viewer' | 'narrator' | 'editor';
+export type ProjectAccessRole = 'owner' | CollaboratorRole;
+export type InviteStatus = 'pending' | 'accepted' | 'revoked';
+
+export interface ProjectCollaborator {
+  id: string;
+  projectId: string;
+  ownerId: string;
+  projectName: string;
+  invitedEmail: string;
+  memberUserId: string | null;
+  role: CollaboratorRole;
+  branchRootId: string | null;
+  inviteToken: string;
+  status: InviteStatus;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Person {
   id: string;
   fullName: string;
@@ -65,6 +85,11 @@ export interface FamilyProject {
   people: Person[];
   gallery: GalleryItem[];
   bookSettings: BookSettings;
+  // Cloud & collaboration metadata (optional for local-only projects)
+  cloudId?: string;
+  ownerId?: string;
+  accessRole?: ProjectAccessRole;
+  branchRootId?: string | null;
 }
 
 export interface LayoutNode {

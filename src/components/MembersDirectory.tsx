@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, MapPin, Plus, Search, Users } from 'lucide-react';
 import { Person } from '../types/family';
+import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeGenerations, formatParentNames } from '../utils/treeOps';
 import {
   formatLifespan,
@@ -17,6 +18,7 @@ interface MembersDirectoryProps {
   onAddRootPerson: () => void;
   onOpenKinship: () => void;
   onOpenCsvImport: () => void;
+  permissions?: ProjectPermissions;
 }
 
 export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
@@ -26,7 +28,9 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   onAddRootPerson,
   onOpenKinship,
   onOpenCsvImport,
+  permissions,
 }) => {
+  const perms = permissions ?? getProjectPermissions('owner');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'alive' | 'deceased'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
@@ -82,20 +86,24 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
             <GitBranch className="w-4 h-4" />
             نسبت فامیلی
           </button>
-          <button
-            onClick={onOpenCsvImport}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gold-500/15 border border-gold-500/30 text-gold-700 dark:text-gold-400 text-xs sm:text-sm font-bold"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            ورود گروهی CSV
-          </button>
-          <button
-            onClick={onAddRootPerson}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
-          >
-            <Plus className="w-4 h-4" />
-            افزودن عضو
-          </button>
+          {perms.canImportCsv && (
+            <button
+              onClick={onOpenCsvImport}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gold-500/15 border border-gold-500/30 text-gold-700 dark:text-gold-400 text-xs sm:text-sm font-bold"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              ورود گروهی CSV
+            </button>
+          )}
+          {perms.canAddRootPerson && (
+            <button
+              onClick={onAddRootPerson}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              افزودن عضو
+            </button>
+          )}
         </div>
       </div>
 
@@ -240,13 +248,15 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                     <GitFork className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                     نمایش روی نمودار
                   </button>
-                  <button
-                    onClick={() => onEditPerson(p)}
-                    className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    ویرایش
-                  </button>
+                  {perms.canOpenPersonEditor(people, p.id) && (
+                    <button
+                      onClick={() => onEditPerson(p)}
+                      className="flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      {perms.canEditPersonStructure(people, p.id) ? 'ویرایش' : 'خاطرات'}
+                    </button>
+                  )}
                 </div>
               </div>
             );

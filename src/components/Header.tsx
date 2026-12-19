@@ -9,9 +9,11 @@ import {
   Moon,
   ShieldCheck,
   Sun,
+  UserPlus,
   Users,
 } from 'lucide-react';
-import { AppTab } from '../types/family';
+import { AppTab, ProjectAccessRole } from '../types/family';
+import { ROLE_META } from '../utils/permissions';
 import { CloudSyncStatus } from '../utils/cloudSync';
 
 interface HeaderProps {
@@ -24,6 +26,9 @@ interface HeaderProps {
   userEmail: string | null;
   syncStatus: CloudSyncStatus;
   onOpenAuth: () => void;
+  onOpenCollaborators: () => void;
+  accessRole?: ProjectAccessRole;
+  pendingInviteCount?: number;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
@@ -43,6 +48,9 @@ export const Header: React.FC<HeaderProps> = ({
   userEmail,
   syncStatus,
   onOpenAuth,
+  onOpenCollaborators,
+  accessRole = 'owner',
+  pendingInviteCount = 0,
 }) => {
   return (
     <>
@@ -58,7 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۴
+                  نسخه ۵
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -89,6 +97,22 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              onClick={onOpenCollaborators}
+              title={accessRole === 'owner' ? 'دعوت راوی‌ها و مدیریت دسترسی' : `نقش شما: ${ROLE_META[accessRole].label}`}
+              className="relative h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-ivory-100 dark:hover:bg-stone-800 transition-colors"
+            >
+              <UserPlus className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span className="hidden lg:inline">
+                {accessRole === 'owner' ? 'دعوت راوی' : ROLE_META[accessRole].shortLabel}
+              </span>
+              {pendingInviteCount > 0 && (
+                <span className="absolute -top-1 -left-1 w-4 h-4 rounded-full bg-amber-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                  {pendingInviteCount}
+                </span>
+              )}
+            </button>
+
             <button
               onClick={onOpenAuth}
               title={userEmail ? `حساب ابری: ${userEmail}` : 'ورود با ایمیل و همگام‌سازی ابری'}

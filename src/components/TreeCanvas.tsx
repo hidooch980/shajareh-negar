@@ -16,6 +16,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Person } from '../types/family';
+import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeTreeLayout } from '../utils/layoutEngine';
 import { formatParentNames, getFamilyStats, getLineage } from '../utils/treeOps';
 import { FanChartView } from './FanChartView';
@@ -33,6 +34,7 @@ interface TreeCanvasProps {
   highlightedPathIds?: string[] | null;
   onClearHighlightedPath?: () => void;
   onOpenKinship: (initialPersonId?: string | null) => void;
+  permissions?: ProjectPermissions;
 }
 
 export const TreeCanvas: React.FC<TreeCanvasProps> = ({
@@ -47,7 +49,9 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   highlightedPathIds,
   onClearHighlightedPath,
   onOpenKinship,
+  permissions,
 }) => {
+  const perms = permissions ?? getProjectPermissions('owner');
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.9);
   const [offset, setOffset] = useState({ x: 40, y: 30 });
@@ -444,7 +448,9 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   }}
                   onDoubleClick={(e) => {
                     e.stopPropagation();
-                    onEditPerson(p);
+                    if (perms.canOpenPersonEditor(people, p.id)) {
+                      onEditPerson(p);
+                    }
                   }}
                   style={{
                     left: node.x,
@@ -582,36 +588,45 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             </div>
 
             <div className="flex flex-wrap gap-1.5">
-              <button
-                onClick={() => onEditPerson(selectedPerson)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
-              >
-                <Edit3 className="w-3.5 h-3.5" />
-                ویرایش پرونده
-              </button>
-              <button
-                onClick={() => onAddRelative(selectedPerson.id, 'child')}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
-              >
-                <Baby className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                افزودن فرزند
-              </button>
-              <button
-                onClick={() => onAddRelative(selectedPerson.id, 'spouse')}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
-              >
-                <Heart className="w-3.5 h-3.5 text-rose-500" />
-                افزودن همسر
-              </button>
-              {selectedPerson.parentIds.length < 2 && (
+              {perms.canOpenPersonEditor(people, selectedPerson.id) && (
                 <button
-                  onClick={() => onAddRelative(selectedPerson.id, 'parent')}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                  onClick={() => onEditPerson(selectedPerson)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
                 >
-                  <UserPlus className="w-3.5 h-3.5 text-gold-600" />
-                  افزودن والد
+                  <Edit3 className="w-3.5 h-3.5" />
+                  {perms.canEditPersonStructure(people, selectedPerson.id)
+                    ? 'ویرایش پرونده'
+                    : 'ویرایش خاطرات'}
                 </button>
               )}
+              {perms.canAddRelativeTo(people, selectedPerson.id, 'child') && (
+                <button
+                  onClick={() => onAddRelative(selectedPerson.id, 'child')}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                >
+                  <Baby className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                  افزودن فرزند
+                </button>
+              )}
+              {perms.canAddRelativeTo(people, selectedPerson.id, 'spouse') && (
+                <button
+                  onClick={() => onAddRelative(selectedPerson.id, 'spouse')}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                >
+                  <Heart className="w-3.5 h-3.5 text-rose-500" />
+                  افزودن همسر
+                </button>
+              )}
+              {selectedPerson.parentIds.length < 2 &&
+                perms.canAddRelativeTo(people, selectedPerson.id, 'parent') && (
+                  <button
+                    onClick={() => onAddRelative(selectedPerson.id, 'parent')}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-gold-600" />
+                    افزودن والد
+                  </button>
+                )}
               <button
                 onClick={() => setHighlightLineage((v) => !v)}
                 className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
@@ -623,13 +638,15 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                 <Network className="w-3.5 h-3.5" />
                 {highlightLineage ? 'نمایش همه' : 'مسیر دودمان'}
               </button>
-              <button
-                onClick={() => onDeletePerson(selectedPerson)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-700 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-900"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                حذف
-              </button>
+              {perms.canDeletePerson(people, selectedPerson.id) && (
+                <button
+                  onClick={() => onDeletePerson(selectedPerson)}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-700 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-900"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  حذف
+                </button>
+              )}
             </div>
           </div>
         )}

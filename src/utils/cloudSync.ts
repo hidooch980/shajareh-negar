@@ -1,5 +1,11 @@
 import { supabase } from '../lib/supabase';
-import { FamilyProject } from '../types/family';
+import {
+  CollaboratorRole,
+  FamilyProject,
+  InviteStatus,
+  ProjectAccessRole,
+  ProjectCollaborator,
+} from '../types/family';
 import { validateProjectPayload } from './storage';
 
 export type CloudSyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
@@ -14,10 +20,10 @@ export interface PasswordStrength {
 export function evaluatePasswordStrength(password: string): PasswordStrength {
   const hints: string[] = [];
   const hasMinLength = password.length >= 8;
-  const hasLetter = /[a-zA-Z\u0600-\u06FF]/.test(password);
-  const hasDigit = /[0-9\u06F0-\u06F9]/.test(password);
+  const hasLetter = /[a-zA-Z؀-ۿ]/.test(password);
+  const hasDigit = /[0-9۰-۹]/.test(password);
   const hasUpperAndLower = /[a-z]/.test(password) && /[A-Z]/.test(password);
-  const hasSymbol = /[^a-zA-Z0-9\u0600-\u06FF\u06F0-\u06F9\s]/.test(password);
+  const hasSymbol = /[^a-zA-Z0-9؀-ۿ۰-۹s]/.test(password);
 
   if (!hasMinLength) hints.push('حداقل ۸ کاراکتر باشد');
   if (!hasLetter) hints.push('شامل حداقل یک حرف باشد');
@@ -69,7 +75,11 @@ export function translateAuthError(message: string): string {
   if (lower.includes('unable to validate email') || lower.includes('invalid email')) {
     return 'فرمت آدرس ایمیل معتبر نیست. لطفاً ایمیل صحیح وارد کنید.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests') || lower.includes('over_email_send_rate_limit')) {
+  if (
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('over_email_send_rate_limit')
+  ) {
     return 'تعداد درخواست‌ها در این بازه زیاد بوده است. لطفاً کمی صبر کنید و دوباره تلاش کنید.';
   }
   if (lower.includes('otp_expired') || lower.includes('expired')) {
@@ -88,6 +98,29 @@ export function translateAuthError(message: string): string {
   return 'خطایی در ارتباط با سرویس احراز هویت رخ داد. لطفاً دوباره تلاش کنید.';
 }
 
+export function translateInviteError(message: string): string {
+  const lower = (message || '').toLowerCase();
+  if (lower.includes('duplicate') || lower.includes('unique')) {
+    return 'این ایمیل قبلاً برای این شجره‌نامه دعوت شده است. می‌توانید نقش او را از فهرست پایین تغییر دهید.';
+  }
+  if (lower.includes('not found') || lower.includes('revoked')) {
+    return 'این لینک دعوت معتبر نیست یا توسط مدیر شجره‌نامه لغو شده است.';
+  }
+  if (lower.includes('another email')) {
+    return 'این دعوت‌نامه مخصوص ایمیل دیگری صادر شده است. لطفاً با همان ایمیل وارد شوید.';
+  }
+  if (lower.includes('already been used')) {
+    return 'این لینک دعوت قبلاً توسط حساب دیگری استفاده شده است.';
+  }
+  if (lower.includes('authentication required')) {
+    return 'برای پذیرش دعوت‌نامه ابتدا با ایمیل وارد حساب خود شوید.';
+  }
+  if (lower.includes('failed to fetch') || lower.includes('network')) {
+    return 'ارتباط با سرور ابری برقرار نشد. اتصال اینترنت را بررسی کنید.';
+  }
+  return 'خطایی در پردازش دعوت‌نامه رخ داد. لطفاً دوباره تلاش کنید.';
+}
+
 function parseTimestampMs(iso?: string): number {
   if (!iso) return 0;
   const ms = Date.parse(iso);
@@ -100,8 +133,9 @@ export interface MergeResult {
 }
 
 /**
- * Merges local and cloud projects cleanly by local_id and updatedAt timestamp.
- * Never drops data: local-only projects are scheduled for upload; conflicts keep the newer updatedAt.
+ * Merges local and cloud projects cleanly by id and updatedAt timestamp.
+ * Never drops data: local-only owned projects are scheduled for upload; conflicts keep the newer updatedAt.
+ * Cloud metadata (cloudId, ownerId, accessRole, branchRootId) is always preserved from cloud.
  */
 export function mergeProjectsByTimestamp(
   localProjects: FamilyProject[],
@@ -117,14 +151,26 @@ export function mergeProjectsByTimestamp(
   for (const lp of localProjects) {
     const existing = map.get(lp.id);
     if (!existing) {
+      // Do not keep stale shared projects that were revoked on the server
+      if (lp.accessRole && lp.accessRole !== 'owner') {
+        continue;
+      }
       map.set(lp.id, lp);
       toUpload.push(lp);
     } else {
       const localTs = parseTimestampMs(lp.updatedAt);
       const cloudTs = parseTimestampMs(existing.updatedAt);
-      if (localTs > cloudTs) {
-        map.set(lp.id, lp);
-        toUpload.push(lp);
+      const role = existing.accessRole ?? 'owner';
+      if (localTs > cloudTs && role !== 'viewer') {
+        const mergedItem: FamilyProject = {
+          ...lp,
+          cloudId: existing.cloudId,
+          ownerId: existing.ownerId,
+          accessRole: existing.accessRole,
+          branchRootId: existing.branchRootId,
+        };
+        map.set(lp.id, mergedItem);
+        toUpload.push(mergedItem);
       }
     }
   }
@@ -137,76 +183,186 @@ export function mergeProjectsByTimestamp(
 }
 
 interface FamilyProjectRow {
+  id: string;
+  user_id: string;
   local_id: string;
   name: string;
   data: unknown;
   updated_at: string;
 }
 
-export async function fetchCloudProjects(userId: string): Promise<FamilyProject[]> {
-  const { data, error } = await supabase
-    .from('family_projects')
-    .select('local_id, name, data, updated_at')
-    .eq('user_id', userId)
-    .order('updated_at', { ascending: false });
+interface CollaboratorRow {
+  id: string;
+  project_id: string;
+  owner_id: string;
+  project_name: string;
+  invited_email: string;
+  member_user_id: string | null;
+  role: CollaboratorRole;
+  branch_root_id: string | null;
+  invite_token: string;
+  status: InviteStatus;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+}
 
-  if (error) {
-    throw new Error(error.message);
+function mapCollaboratorRow(row: CollaboratorRow): ProjectCollaborator {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    ownerId: row.owner_id,
+    projectName: row.project_name || '',
+    invitedEmail: row.invited_email || '',
+    memberUserId: row.member_user_id,
+    role: row.role,
+    branchRootId: row.branch_root_id,
+    inviteToken: row.invite_token,
+    status: row.status,
+    note: row.note,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function stripCloudMeta(project: FamilyProject): FamilyProject {
+  const { cloudId: _c, ownerId: _o, accessRole: _a, branchRootId: _b, ...clean } = project;
+  return clean;
+}
+
+export async function fetchCloudProjects(userId: string): Promise<FamilyProject[]> {
+  const [projectsRes, membershipsRes] = await Promise.all([
+    supabase
+      .from('family_projects')
+      .select('id, user_id, local_id, name, data, updated_at')
+      .order('updated_at', { ascending: false }),
+    supabase
+      .from('project_collaborators')
+      .select('project_id, role, branch_root_id, status')
+      .eq('member_user_id', userId)
+      .eq('status', 'accepted'),
+  ]);
+
+  if (projectsRes.error) {
+    throw new Error(projectsRes.error.message);
   }
 
-  const rows = (data ?? []) as FamilyProjectRow[];
+  const membershipByProjectId = new Map<
+    string,
+    { role: CollaboratorRole; branchRootId: string | null }
+  >();
+  if (!membershipsRes.error && membershipsRes.data) {
+    for (const m of membershipsRes.data as {
+      project_id: string;
+      role: CollaboratorRole;
+      branch_root_id: string | null;
+    }[]) {
+      membershipByProjectId.set(m.project_id, {
+        role: m.role,
+        branchRootId: m.branch_root_id,
+      });
+    }
+  }
+
+  const rows = (projectsRes.data ?? []) as FamilyProjectRow[];
   const projects: FamilyProject[] = [];
 
   for (const row of rows) {
     const validated = validateProjectPayload(row.data);
-    if (validated) {
-      projects.push({
-        ...validated,
-        id: row.local_id || validated.id,
-        name: row.name || validated.name,
-        updatedAt:
-          parseTimestampMs(validated.updatedAt) >= parseTimestampMs(row.updated_at)
-            ? validated.updatedAt
-            : row.updated_at,
-      });
-    }
+    if (!validated) continue;
+
+    const isOwner = row.user_id === userId;
+    const membership = membershipByProjectId.get(row.id);
+    const accessRole: ProjectAccessRole = isOwner ? 'owner' : membership?.role ?? 'viewer';
+
+    projects.push({
+      ...validated,
+      id: isOwner ? row.local_id || validated.id : `shared-${row.id}`,
+      name: row.name || validated.name,
+      updatedAt:
+        parseTimestampMs(validated.updatedAt) >= parseTimestampMs(row.updated_at)
+          ? validated.updatedAt
+          : row.updated_at,
+      cloudId: row.id,
+      ownerId: row.user_id,
+      accessRole,
+      branchRootId: isOwner ? null : membership?.branchRootId ?? null,
+    });
   }
 
   return projects;
 }
 
-export async function upsertCloudProject(userId: string, project: FamilyProject): Promise<void> {
-  const { error } = await supabase.from('family_projects').upsert(
-    {
-      user_id: userId,
-      local_id: project.id,
-      name: project.name,
-      data: project,
-    },
-    { onConflict: 'user_id,local_id' }
-  );
-
-  if (error) {
-    throw new Error(error.message);
+export async function ensureProjectSyncedToCloud(
+  userId: string,
+  project: FamilyProject
+): Promise<string> {
+  if (project.cloudId && (!project.accessRole || project.accessRole === 'owner')) {
+    return project.cloudId;
   }
+
+  const { data, error } = await supabase
+    .from('family_projects')
+    .upsert(
+      {
+        user_id: userId,
+        local_id: project.id,
+        name: project.name,
+        data: stripCloudMeta(project),
+      },
+      { onConflict: 'user_id,local_id' }
+    )
+    .select('id')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not sync project to cloud');
+  }
+
+  return (data as { id: string }).id;
+}
+
+export async function upsertCloudProject(userId: string, project: FamilyProject): Promise<void> {
+  await upsertCloudProjects(userId, [project]);
 }
 
 export async function upsertCloudProjects(userId: string, projects: FamilyProject[]): Promise<void> {
   if (projects.length === 0) return;
 
-  const payload = projects.map((project) => ({
-    user_id: userId,
-    local_id: project.id,
-    name: project.name,
-    data: project,
-  }));
+  const owned = projects.filter((p) => !p.accessRole || p.accessRole === 'owner');
+  const sharedEditable = projects.filter(
+    (p) => (p.accessRole === 'editor' || p.accessRole === 'narrator') && Boolean(p.cloudId)
+  );
 
-  const { error } = await supabase
-    .from('family_projects')
-    .upsert(payload, { onConflict: 'user_id,local_id' });
+  if (owned.length > 0) {
+    const payload = owned.map((project) => ({
+      user_id: userId,
+      local_id: project.id,
+      name: project.name,
+      data: stripCloudMeta(project),
+    }));
 
-  if (error) {
-    throw new Error(error.message);
+    const { error } = await supabase
+      .from('family_projects')
+      .upsert(payload, { onConflict: 'user_id,local_id' });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  for (const project of sharedEditable) {
+    const { error } = await supabase
+      .from('family_projects')
+      .update({
+        name: project.name,
+        data: stripCloudMeta(project),
+      })
+      .eq('id', project.cloudId!);
+
+    if (error) {
+      throw new Error(error.message);
+    }
   }
 }
 
@@ -220,4 +376,141 @@ export async function deleteCloudProject(userId: string, localId: string): Promi
   if (error) {
     throw new Error(error.message);
   }
+}
+
+export async function fetchProjectCollaborators(
+  cloudProjectId: string
+): Promise<ProjectCollaborator[]> {
+  const { data, error } = await supabase
+    .from('project_collaborators')
+    .select('*')
+    .eq('project_id', cloudProjectId)
+    .neq('status', 'revoked')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return ((data ?? []) as CollaboratorRow[]).map(mapCollaboratorRow);
+}
+
+export async function createProjectInvite(params: {
+  cloudProjectId: string;
+  ownerId: string;
+  projectName: string;
+  invitedEmail?: string;
+  role: CollaboratorRole;
+  branchRootId?: string | null;
+  note?: string;
+}): Promise<ProjectCollaborator> {
+  const cleanEmail = (params.invitedEmail ?? '').trim().toLowerCase();
+  const cleanNote = (params.note ?? '').trim() || null;
+  const cleanBranch = params.role === 'viewer' ? null : params.branchRootId || null;
+
+  const { data, error } = await supabase
+    .from('project_collaborators')
+    .insert({
+      project_id: params.cloudProjectId,
+      owner_id: params.ownerId,
+      project_name: params.projectName,
+      invited_email: cleanEmail,
+      role: params.role,
+      branch_root_id: cleanBranch,
+      note: cleanNote,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Failed to create invite');
+  }
+
+  return mapCollaboratorRow(data as CollaboratorRow);
+}
+
+export async function updateCollaboratorRole(
+  collaboratorId: string,
+  role: CollaboratorRole,
+  branchRootId?: string | null
+): Promise<void> {
+  const cleanBranch = role === 'viewer' ? null : branchRootId ?? null;
+  const { error } = await supabase
+    .from('project_collaborators')
+    .update({
+      role,
+      branch_root_id: cleanBranch,
+    })
+    .eq('id', collaboratorId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function revokeCollaborator(collaboratorId: string): Promise<void> {
+  const { error } = await supabase
+    .from('project_collaborators')
+    .delete()
+    .eq('id', collaboratorId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function fetchIncomingPendingInvites(
+  userEmail: string
+): Promise<ProjectCollaborator[]> {
+  const cleanEmail = userEmail.trim().toLowerCase();
+  if (!cleanEmail) return [];
+
+  const { data, error } = await supabase
+    .from('project_collaborators')
+    .select('*')
+    .eq('invited_email', cleanEmail)
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return ((data ?? []) as CollaboratorRow[]).map(mapCollaboratorRow);
+}
+
+export interface AcceptedInviteResult {
+  projectId: string;
+  role: ProjectAccessRole;
+  branchRootId: string | null;
+  projectName: string;
+}
+
+export async function acceptProjectInviteByToken(token: string): Promise<AcceptedInviteResult> {
+  const { data, error } = await supabase.rpc('accept_project_invite', {
+    p_token: token.trim(),
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const rows = (data ?? []) as {
+    project_id: string;
+    role: ProjectAccessRole;
+    branch_root_id: string | null;
+    project_name: string;
+  }[];
+
+  const first = rows[0];
+  if (!first) {
+    throw new Error('Invite not found or revoked');
+  }
+
+  return {
+    projectId: first.project_id,
+    role: first.role,
+    branchRootId: first.branch_root_id,
+    projectName: first.project_name,
+  };
 }
