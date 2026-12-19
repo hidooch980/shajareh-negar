@@ -1,0 +1,86 @@
+export type Gender = 'male' | 'female';
+
+export interface Person {
+  id: string;
+  fullName: string;
+  nickname?: string;
+  gender: Gender;
+  birthDate?: string;
+  birthPlace?: string;
+  isAlive: boolean;
+  deathDate?: string;
+  deathPlace?: string;
+  occupation?: string;
+  photo?: string; // Resized JPEG data URL
+  biography?: string;
+  parentIds: string[];
+  spouseIds: string[];
+}
+
+export type CoverTheme = 'classic-gold' | 'persian-heritage' | 'modern-minimal';
+export type PageSize = 'A4' | 'A5' | 'B5';
+
+export interface BookSettings {
+  title: string;
+  subtitle: string;
+  familyName: string;
+  author: string;
+  publicationYear: string;
+  preface: string;
+  coverTheme: CoverTheme;
+  pageSize: PageSize;
+  includeCover: boolean;
+  includePreface: boolean;
+  includeToc: boolean;
+  includeTreeDiagram: boolean;
+  includeChapters: boolean;
+  includeIndex: boolean;
+}
+
+export interface FamilyProject {
+  id: string;
+  name: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+  people: Person[];
+  bookSettings: BookSettings;
+}
+
+export interface LayoutNode {
+  person: Person;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  generation: number;
+}
+
+export interface SpouseLink {
+  id: string;
+  personAId: string;
+  personBId: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface ParentChildEdge {
+  id: string;
+  fromIds: string[];
+  childId: string;
+  path: string;
+}
+
+export interface TreeLayout {
+  nodes: LayoutNode[];
+  nodeMap: Record<string, LayoutNode>;
+  spouseLinks: SpouseLink[];
+  edges: ParentChildEdge[];
+  width: number;
+  height: number;
+  maxGeneration: number;
+}
+
+export type AppTab = 'tree' | 'directory' | 'book' | 'projects';

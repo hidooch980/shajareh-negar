@@ -1,0 +1,317 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AppTab, BookSettings, FamilyProject, Gender, Person } from './types/family';
+import { createSampleProject } from './data/sampleFamily';
+import {
+  createEmptyProject,
+  loadActiveProjectId,
+  loadProjectsFromStorage,
+  loadThemePreference,
+  saveActiveProjectId,
+  saveProjectsToStorage,
+  saveThemePreference,
+} from './utils/storage';
+import {
+  addChild,
+  addParent,
+  addSpouse,
+  createBlankPerson,
+  deletePerson,
+  updatePerson,
+} from './utils/treeOps';
+import { Header } from './components/Header';
+import { TreeCanvas } from './components/TreeCanvas';
+import { MembersDirectory } from './components/MembersDirectory';
+import { BookStudio } from './components/BookStudio';
+import { ProjectsManager } from './components/ProjectsManager';
+import { PersonFormValues, PersonModal } from './components/PersonModal';
+
+type ModalState =
+  | { open: false }
+  | { open: true; kind: 'root' }
+  | { open: true; kind: 'edit'; person: Person }
+  | { open: true; kind: 'relative'; targetId: string; relation: 'child' | 'spouse' | 'parent' };
+
+export const App: React.FC = () => {
+  const [projects, setProjects] = useState<FamilyProject[]>(() =>
+    loadProjectsFromStorage([createSampleProject()])
+  );
+  const [activeProjectId, setActiveProjectId] = useState<string>(() => {
+    const saved = loadActiveProjectId();
+    return saved ?? projects[0]?.id ?? '';
+  });
+  const [activeTab, setActiveTab] = useState<AppTab>('tree');
+  const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
+  const [modalState, setModalState] = useState<ModalState>({ open: false });
+  const [focusRequest, setFocusRequest] = useState<{ personId: string; nonce: number } | null>(
+    null
+  );
+  const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference() === 'dark');
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
+    [projects, activeProjectId]
+  );
+
+  useEffect(() => {
+    saveProjectsToStorage(projects);
+  }, [projects]);
+
+  useEffect(() => {
+    if (activeProject?.id) {
+      saveActiveProjectId(activeProject.id);
+    }
+  }, [activeProject?.id]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    saveThemePreference(darkMode ? 'dark' : 'light');
+  }, [darkMode]);
+
+  const mutateActiveProject = (updater: (proj: FamilyProject) => FamilyProject) => {
+    if (!activeProject) return;
+    setProjects((prev) =>
+      prev.map((p) =>
+        p.id === activeProject.id
+          ? { ...updater(p), updatedAt: new Date().toISOString() }
+          : p
+      )
+    );
+  };
+
+  const handleModalSubmit = (values: PersonFormValues) => {
+    if (!activeProject || !modalState.open) return;
+
+    if (modalState.kind === 'root') {
+      const created = createBlankPerson(values);
+      mutateActiveProject((proj) => ({ ...proj, people: [...proj.people, created] }));
+      setSelectedPersonId(created.id);
+    } else if (modalState.kind === 'edit') {
+      const next: Person = {
+        ...modalState.person,
+        ...values,
+        nickname: values.nickname || undefined,
+        birthDate: values.birthDate || undefined,
+        birthPlace: values.birthPlace || undefined,
+        deathDate: values.isAlive ? undefined : values.deathDate || undefined,
+        deathPlace: values.isAlive ? undefined : values.deathPlace || undefined,
+        occupation: values.occupation || undefined,
+        biography: values.biography || undefined,
+      };
+      mutateActiveProject((proj) => ({
+        ...proj,
+        people: updatePerson(proj.people, next),
+      }));
+    } else if (modalState.kind === 'relative') {
+      let createdId = '';
+      mutateActiveProject((proj) => {
+        if (modalState.relation === 'child') {
+          const res = addChild(proj.people, modalState.targetId, values);
+          createdId = res.newPerson.id;
+          return { ...proj, people: res.people };
+        }
+        if (modalState.relation === 'spouse') {
+          const res = addSpouse(proj.people, modalState.targetId, values);
+          createdId = res.newPerson.id;
+          return { ...proj, people: res.people };
+        }
+        const res = addParent(proj.people, modalState.targetId, values);
+        createdId = res.newPerson.id;
+        return { ...proj, people: res.people };
+      });
+      if (createdId) setSelectedPersonId(createdId);
+    }
+
+    setModalState({ open: false });
+  };
+
+  const handleDeletePerson = (person: Person) => {
+    mutateActiveProject((proj) => ({
+      ...proj,
+      people: deletePerson(proj.people, person.id),
+    }));
+    if (selectedPersonId === person.id) setSelectedPersonId(null);
+    setModalState({ open: false });
+  };
+
+  const handleUpdateBookSettings = (nextSettings: BookSettings) => {
+    mutateActiveProject((proj) => ({ ...proj, bookSettings: nextSettings }));
+  };
+
+  const handleCreateBlankProject = (name: string) => {
+    const fresh = createEmptyProject(name);
+    setProjects((prev) => [fresh, ...prev]);
+    setActiveProjectId(fresh.id);
+    setSelectedPersonId(null);
+    setActiveTab('tree');
+  };
+
+  const handleLoadSample = () => {
+    const sample = createSampleProject();
+    sample.id = 'sample_' + Date.now().toString(36);
+    setProjects((prev) => [sample, ...prev]);
+    setActiveProjectId(sample.id);
+    setSelectedPersonId(null);
+    setActiveTab('tree');
+  };
+
+  const handleImportProject = (imported: FamilyProject) => {
+    const unique: FamilyProject = {
+      ...imported,
+      id: 'imp_' + Date.now().toString(36),
+    };
+    setProjects((prev) => [unique, ...prev]);
+    setActiveProjectId(unique.id);
+    setSelectedPersonId(null);
+    setActiveTab('tree');
+  };
+
+  const handleDeleteProject = (id: string) => {
+    setProjects((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      if (next.length === 0) return [createSampleProject()];
+      if (activeProjectId === id) {
+        setActiveProjectId(next[0].id);
+      }
+      return next;
+    });
+    setSelectedPersonId(null);
+  };
+
+  const modalProps = useMemo(() => {
+    if (!modalState.open || !activeProject) {
+      return {
+        isOpen: false,
+        mode: 'create' as const,
+        title: '',
+        subtitle: undefined,
+        initialPerson: null,
+        defaultGender: 'male' as Gender,
+      };
+    }
+    if (modalState.kind === 'root') {
+      return {
+        isOpen: true,
+        mode: 'create' as const,
+        title: 'افزودن عضو جدید به شجره‌نامه',
+        subtitle: 'مشخصات و زندگی‌نامه عضو را وارد کنید',
+        initialPerson: null,
+        defaultGender: 'male' as Gender,
+      };
+    }
+    if (modalState.kind === 'edit') {
+      return {
+        isOpen: true,
+        mode: 'edit' as const,
+        title: `ویرایش پرونده ${modalState.person.fullName}`,
+        subtitle: 'تغییرات بلافاصله در نمودار و کتاب اعمال می‌شود',
+        initialPerson: modalState.person,
+        defaultGender: modalState.person.gender,
+      };
+    }
+    const target = activeProject.people.find((p) => p.id === modalState.targetId);
+    const relationLabels = {
+      child: `افزودن فرزند برای ${target?.fullName ?? ''}`,
+      spouse: `افزودن همسر برای ${target?.fullName ?? ''}`,
+      parent: `افزودن والد برای ${target?.fullName ?? ''}`,
+    };
+    const defaultGender: Gender =
+      modalState.relation === 'spouse'
+        ? target?.gender === 'male'
+          ? 'female'
+          : 'male'
+        : 'male';
+
+    return {
+      isOpen: true,
+      mode: 'create' as const,
+      title: relationLabels[modalState.relation],
+      subtitle: 'پیوند خانوادگی به‌صورت خودکار ثبت می‌شود',
+      initialPerson: null,
+      defaultGender,
+    };
+  }, [modalState, activeProject]);
+
+  if (!activeProject) return null;
+
+  return (
+    <div className="min-h-screen bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100">
+      <Header
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        projectName={activeProject.name}
+        memberCount={activeProject.people.length}
+        darkMode={darkMode}
+        onToggleDark={() => setDarkMode((d) => !d)}
+      />
+
+      <main>
+        {activeTab === 'tree' && (
+          <TreeCanvas
+            people={activeProject.people}
+            selectedId={selectedPersonId}
+            onSelect={setSelectedPersonId}
+            onEditPerson={(person) => setModalState({ open: true, kind: 'edit', person })}
+            onAddRootPerson={() => setModalState({ open: true, kind: 'root' })}
+            onAddRelative={(targetId, relation) =>
+              setModalState({ open: true, kind: 'relative', targetId, relation })
+            }
+            onDeletePerson={(person) => {
+              if (window.confirm(`آیا از حذف «${person.fullName}» مطمئن هستید؟`)) {
+                handleDeletePerson(person);
+              }
+            }}
+            focusRequest={focusRequest}
+          />
+        )}
+
+        {activeTab === 'directory' && (
+          <MembersDirectory
+            people={activeProject.people}
+            onEditPerson={(person) => setModalState({ open: true, kind: 'edit', person })}
+            onJumpToTree={(personId) => {
+              setActiveTab('tree');
+              setFocusRequest({ personId, nonce: Date.now() });
+            }}
+            onAddRootPerson={() => setModalState({ open: true, kind: 'root' })}
+          />
+        )}
+
+        {activeTab === 'book' && (
+          <BookStudio
+            people={activeProject.people}
+            settings={activeProject.bookSettings}
+            onUpdateSettings={handleUpdateBookSettings}
+          />
+        )}
+
+        {activeTab === 'projects' && (
+          <ProjectsManager
+            projects={projects}
+            activeProjectId={activeProject.id}
+            onSelectProject={(id) => {
+              setActiveProjectId(id);
+              setSelectedPersonId(null);
+            }}
+            onCreateBlank={handleCreateBlankProject}
+            onLoadSample={handleLoadSample}
+            onImportProject={handleImportProject}
+            onDeleteProject={handleDeleteProject}
+          />
+        )}
+      </main>
+
+      <PersonModal
+        {...modalProps}
+        onClose={() => setModalState({ open: false })}
+        onSubmit={handleModalSubmit}
+        onDelete={
+          modalState.open && modalState.kind === 'edit'
+            ? () => handleDeletePerson(modalState.person)
+            : undefined
+        }
+      />
+    </div>
+  );
+};
+
+export default App;

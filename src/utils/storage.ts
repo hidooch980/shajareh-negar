@@ -1,0 +1,170 @@
+import { BookSettings, FamilyProject, Person } from '../types/family';
+
+const STORAGE_KEY = 'shajareh_negar_projects_v1';
+const ACTIVE_KEY = 'shajareh_negar_active_v1';
+const THEME_KEY = 'shajareh_negar_theme_v1';
+
+export function defaultBookSettings(familyName = 'خاندان ما'): BookSettings {
+  return {
+    title: `شجره‌نامه ${familyName}`,
+    subtitle: 'یادنامه ریشه‌ها، نسل‌ها و خاطرات ماندگار',
+    familyName,
+    author: 'تدوین و گردآوری خانوادگی',
+    publicationYear: '۱۴۰۵',
+    preface:
+      'این کتاب برای پاسداشت نام و یاد نیاکان، ثبت پیوندهای خویشاوندی و انتقال خاطرات و ریشه‌های خانوادگی به نسل‌های آینده گردآوری شده است.',
+    coverTheme: 'classic-gold',
+    pageSize: 'A4',
+    includeCover: true,
+    includePreface: true,
+    includeToc: true,
+    includeTreeDiagram: true,
+    includeChapters: true,
+    includeIndex: true,
+  };
+}
+
+export function createEmptyProject(name = 'شجره‌نامه جدید'): FamilyProject {
+  const now = new Date().toISOString();
+  return {
+    id: 'proj_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    name,
+    description: 'پروژه شجره‌نامه خانوادگی',
+    createdAt: now,
+    updatedAt: now,
+    people: [],
+    bookSettings: defaultBookSettings(name),
+  };
+}
+
+export function validateProjectPayload(raw: unknown): FamilyProject | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.name !== 'string' || !Array.isArray(obj.people)) return null;
+
+  const people: Person[] = [];
+  for (const item of obj.people) {
+    if (!item || typeof item !== 'object') return null;
+    const p = item as Record<string, unknown>;
+    if (typeof p.id !== 'string' || typeof p.fullName !== 'string') return null;
+    if (p.gender !== 'male' && p.gender !== 'female') return null;
+
+    people.push({
+      id: p.id,
+      fullName: p.fullName,
+      nickname: typeof p.nickname === 'string' ? p.nickname : undefined,
+      gender: p.gender,
+      birthDate: typeof p.birthDate === 'string' ? p.birthDate : undefined,
+      birthPlace: typeof p.birthPlace === 'string' ? p.birthPlace : undefined,
+      isAlive: typeof p.isAlive === 'boolean' ? p.isAlive : true,
+      deathDate: typeof p.deathDate === 'string' ? p.deathDate : undefined,
+      deathPlace: typeof p.deathPlace === 'string' ? p.deathPlace : undefined,
+      occupation: typeof p.occupation === 'string' ? p.occupation : undefined,
+      photo: typeof p.photo === 'string' ? p.photo : undefined,
+      biography: typeof p.biography === 'string' ? p.biography : undefined,
+      parentIds: Array.isArray(p.parentIds)
+        ? p.parentIds.filter((x): x is string => typeof x === 'string')
+        : [],
+      spouseIds: Array.isArray(p.spouseIds)
+        ? p.spouseIds.filter((x): x is string => typeof x === 'string')
+        : [],
+    });
+  }
+
+  const bs = (obj.bookSettings && typeof obj.bookSettings === 'object'
+    ? obj.bookSettings
+    : {}) as Partial<BookSettings>;
+
+  const defaults = defaultBookSettings(obj.name);
+  const now = new Date().toISOString();
+
+  return {
+    id:
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id
+        : 'proj_' + Date.now().toString(36),
+    name: obj.name.trim() || 'شجره‌نامه واردشده',
+    description: typeof obj.description === 'string' ? obj.description : undefined,
+    createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : now,
+    updatedAt: now,
+    people,
+    bookSettings: {
+      ...defaults,
+      ...bs,
+    },
+  };
+}
+
+export function serializeProjectJson(project: FamilyProject): string {
+  return JSON.stringify(project, null, 2);
+}
+
+export function parseProjectJson(jsonText: string): { project?: FamilyProject; error?: string } {
+  try {
+    const parsed: unknown = JSON.parse(jsonText);
+    const project = validateProjectPayload(parsed);
+    if (!project) {
+      return { error: 'ساختار فایل JSON با فرمت شجره‌نگار سازگار نیست.' };
+    }
+    return { project };
+  } catch {
+    return { error: 'فایل انتخاب‌شده یک JSON معتبر نیست.' };
+  }
+}
+
+export function loadProjectsFromStorage(fallback: FamilyProject[]): FamilyProject[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
+    const valid = parsed
+      .map((item) => validateProjectPayload(item))
+      .filter((p): p is FamilyProject => Boolean(p));
+    return valid.length > 0 ? valid : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveProjectsToStorage(projects: FamilyProject[]): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export function loadActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveProjectId(id: string): void {
+  try {
+    localStorage.setItem(ACTIVE_KEY, id);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadThemePreference(): 'light' | 'dark' {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (v === 'dark' || v === 'light') return v;
+  } catch {
+    // Ignore
+  }
+  return 'light';
+}
+
+export function saveThemePreference(theme: 'light' | 'dark'): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
+  } catch {
+    // Ignore
+  }
+}

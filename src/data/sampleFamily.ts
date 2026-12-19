@@ -1,0 +1,230 @@
+import { FamilyProject } from '../types/family';
+
+export function createSampleProject(): FamilyProject {
+  const now = new Date().toISOString();
+  return {
+    id: 'sample_sepehri_family',
+    name: 'خاندان سپهری (نمونه)',
+    description: 'نمونه چهارنسلی شجره‌نامه خانوادگی با زندگی‌نامه و تاریخ‌های شمسی',
+    createdAt: now,
+    updatedAt: now,
+    bookSettings: {
+      title: 'شجره‌نامه خاندان سپهری',
+      subtitle: 'یادنامه چهار نسل مهر، ریشه و خاطرات ماندگار',
+      familyName: 'خاندان سپهری',
+      author: 'آرش سپهری',
+      publicationYear: '۱۴۰۵',
+      preface:
+        'این دفتر یادگاری برای زنده نگه داشتن نام و سرگذشت نیاکان خاندان سپهری است؛ از باغ‌های انار یزد و کارگاه‌های ترمه‌بافی دهه ۱۳۰۰ تا نسل جوان امروز که این میراث را به آینده می‌برند. باشد که پیوندهای خویشاوندی همواره سبز و استوار بماند.',
+      coverTheme: 'classic-gold',
+      pageSize: 'A4',
+      includeCover: true,
+      includePreface: true,
+      includeToc: true,
+      includeTreeDiagram: true,
+      includeChapters: true,
+      includeIndex: true,
+    },
+    people: [
+      // نسل اول
+      {
+        id: 'p1',
+        fullName: 'حاج میرزا کریم سپهری',
+        nickname: 'بزرگ خاندان',
+        gender: 'male',
+        birthDate: '۱۲۹۸/۰۲/۱۴',
+        birthPlace: 'یزد',
+        isAlive: false,
+        deathDate: '۱۳۷۲/۰۹/۰۵',
+        deathPlace: 'یزد',
+        occupation: 'بازرگان و استاد ترمه‌باف',
+        biography:
+          'بنیان‌گذار کارگاه ترمه‌بافی سپهری در بازار خان یزد. به خوش‌سخنی، امانت‌داری و مهمان‌نوازی شهره بود و هر نوروز تمام اعضای خاندان را در حیاط بزرگ خانه پدری گرد هم می‌آورد.',
+        parentIds: [],
+        spouseIds: ['p2'],
+      },
+      {
+        id: 'p2',
+        fullName: 'بانو گوهر تاج‌الدینی',
+        nickname: 'مادربزرگ گوهر',
+        gender: 'female',
+        birthDate: '۱۳۰۴/۰۶/۲۱',
+        birthPlace: 'کرمان',
+        isAlive: false,
+        deathDate: '۱۳۸۱/۱۱/۱۸',
+        deathPlace: 'یزد',
+        occupation: 'هنرمند سوزن‌دوز و خانه‌دار',
+        biography:
+          'حافظه زنده قصه‌ها و ضرب‌المثل‌های قدیمی خاندان. دستپخت قیمه و شیرینی‌های سنتی او در شب‌های یلدا هنوز در یاد نوه‌ها و نتیجه‌ها باقی است.',
+        parentIds: [],
+        spouseIds: ['p1'],
+      },
+
+      // نسل دوم
+      {
+        id: 'p3',
+        fullName: 'مهندس جلال سپهری',
+        nickname: 'عمو جلال',
+        gender: 'male',
+        birthDate: '۱۳۲۶/۰۱/۱۰',
+        birthPlace: 'یزد',
+        isAlive: true,
+        occupation: 'مهندس معمار بازنشسته',
+        biography:
+          'نخستین فرزند خانواده که برای تحصیل معماری به تهران رفت و ده‌ها بنای الهام‌گرفته از بادگیرهای سنتی طراحی کرد. اکنون به مرمت خانه‌های تاریخی و باغبانی می‌پردازد.',
+        parentIds: ['p1', 'p2'],
+        spouseIds: ['p4'],
+      },
+      {
+        id: 'p4',
+        fullName: 'پروین فرهادی',
+        gender: 'female',
+        birthDate: '۱۳۳۱/۰۴/۰۳',
+        birthPlace: 'اصفهان',
+        isAlive: true,
+        occupation: 'دبیر ادبیات فارسی بازنشسته',
+        biography:
+          'سی سال در دبیرستان‌های تهران ادبیات فارسی تدریس کرد و عشق به شاهنامه و حافظ را در دل فرزندان و نوه‌ها زنده نگه داشت.',
+        parentIds: [],
+        spouseIds: ['p3'],
+      },
+      {
+        id: 'p5',
+        fullName: 'دکتر مریم سپهری',
+        nickname: 'عمه مریم',
+        gender: 'female',
+        birthDate: '۱۳۳۰/۰۸/۱۹',
+        birthPlace: 'یزد',
+        isAlive: true,
+        occupation: 'پزشک متخصص اطفال',
+        biography:
+          'سال‌ها در بیمارستان‌های شیراز و یزد به درمان کودکان پرداخت و پایه‌گذار کتابخانه کوچک محله در زادگاهش شد.',
+        parentIds: ['p1', 'p2'],
+        spouseIds: ['p6'],
+      },
+      {
+        id: 'p6',
+        fullName: 'محمود شریفی',
+        gender: 'male',
+        birthDate: '۱۳۲۸/۱۰/۱۲',
+        birthPlace: 'شیراز',
+        isAlive: false,
+        deathDate: '۱۳۹۹/۰۳/۲۴',
+        deathPlace: 'شیراز',
+        occupation: 'استاد دانشگاه و پژوهشگر تاریخ',
+        biography:
+          'پژوهشگر تاریخ فرهنگ ایران و نویسنده سه جلد کتاب درباره شهرنشینی جنوب ایران. بسیار آرام، کتاب‌خوان و عاشق موسیقی سنتی بود.',
+        parentIds: [],
+        spouseIds: ['p5'],
+      },
+      {
+        id: 'p7',
+        fullName: 'رضا سپهری',
+        gender: 'male',
+        birthDate: '۱۳۳۶/۰۵/۲۸',
+        birthPlace: 'یزد',
+        isAlive: true,
+        occupation: 'مدیر کارگاه نساجی و ترمه',
+        biography:
+          'میراث‌دار کارگاه پدری که هنر ترمه‌بافی سنتی را با طرح‌های نوین پیوند زد و آثارش به نمایشگاه‌های بین‌المللی راه یافت.',
+        parentIds: ['p1', 'p2'],
+        spouseIds: [],
+      },
+
+      // نسل سوم
+      {
+        id: 'p8',
+        fullName: 'آرش سپهری',
+        gender: 'male',
+        birthDate: '۱۳۵۸/۰۳/۱۵',
+        birthPlace: 'تهران',
+        isAlive: true,
+        occupation: 'مهندس نرم‌افزار و پژوهشگر',
+        biography:
+          'گردآورنده این شجره‌نامه. علاقه‌مند به ثبت تاریخ شفاهی خانواده، عکاسی مستند و کوهنوردی در دامنه‌های البرز.',
+        parentIds: ['p3', 'p4'],
+        spouseIds: ['p9'],
+      },
+      {
+        id: 'p9',
+        fullName: 'سارا نادری',
+        gender: 'female',
+        birthDate: '۱۳۶۱/۰۷/۰۹',
+        birthPlace: 'تهران',
+        isAlive: true,
+        occupation: 'طراح گرافیک و صفحه‌آرای کتاب',
+        biography:
+          'طراح جلد و صفحه‌آرای آثار فرهنگی و هنری. بخش زیادی از آلبوم عکس‌های قدیمی خاندان را با دقت اسکن و مرمت کرده است.',
+        parentIds: [],
+        spouseIds: ['p8'],
+      },
+      {
+        id: 'p10',
+        fullName: 'نگار سپهری',
+        gender: 'female',
+        birthDate: '۱۳۶۳/۱۱/۲۲',
+        birthPlace: 'تهران',
+        isAlive: true,
+        occupation: 'نوازنده سه‌تار و مدرس موسیقی',
+        biography:
+          'فارغ‌التحصیل موسیقی ایرانی و سرپرست گروه موسیقی مجلسی. در دورهمی‌های خانوادگی نوای سازش گرمای خاصی به جمع می‌دهد.',
+        parentIds: ['p3', 'p4'],
+        spouseIds: [],
+      },
+      {
+        id: 'p11',
+        fullName: 'سهراب شریفی',
+        gender: 'male',
+        birthDate: '۱۳۵۹/۰۹/۰۴',
+        birthPlace: 'شیراز',
+        isAlive: true,
+        occupation: 'مهندس کشاورزی و باغدار',
+        biography:
+          'متخصص کشاورزی پایدار و احیای باغ‌های پسته و انار ارگانیک در استان‌های فارس و یزد.',
+        parentIds: ['p5', 'p6'],
+        spouseIds: ['p12'],
+      },
+      {
+        id: 'p12',
+        fullName: 'لیلا کاظمی',
+        gender: 'female',
+        birthDate: '۱۳۶۲/۰۲/۲۷',
+        birthPlace: 'شیراز',
+        isAlive: true,
+        occupation: 'مترجم ادبیات و ویراستار',
+        biography:
+          'مترجم رمان‌های کلاسیک و فعال در ترویج کتاب‌خوانی برای نوجوانان.',
+        parentIds: [],
+        spouseIds: ['p11'],
+      },
+
+      // نسل چهارم
+      {
+        id: 'p13',
+        fullName: 'کیان سپهری',
+        gender: 'male',
+        birthDate: '۱۳۹۲/۰۵/۱۱',
+        birthPlace: 'تهران',
+        isAlive: true,
+        occupation: 'دانش‌آموز',
+        biography:
+          'علاقه‌مند به نجوم، رباتیک و شنیدن داستان‌های قدیم از پدربزرگ جلال.',
+        parentIds: ['p8', 'p9'],
+        spouseIds: [],
+      },
+      {
+        id: 'p14',
+        fullName: 'باران شریفی',
+        gender: 'female',
+        birthDate: '۱۳۹۵/۰۱/۱۹',
+        birthPlace: 'شیراز',
+        isAlive: true,
+        occupation: 'دانش‌آموز',
+        biography:
+          'عاشق نقاشی آبرنگ، طبیعت‌گردی و بازی در باغ‌های انار پدربزرگ.',
+        parentIds: ['p11', 'p12'],
+        spouseIds: [],
+      },
+    ],
+  };
+}

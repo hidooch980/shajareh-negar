@@ -1,0 +1,244 @@
+import React, { useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { FamilyProject } from '../types/family';
+import { parseProjectJson, serializeProjectJson } from '../utils/storage';
+import { toPersianDigits } from '../utils/persian';
+
+interface ProjectsManagerProps {
+  projects: FamilyProject[];
+  activeProjectId: string;
+  onSelectProject: (id: string) => void;
+  onCreateBlank: (name: string) => void;
+  onLoadSample: () => void;
+  onImportProject: (project: FamilyProject) => void;
+  onDeleteProject: (id: string) => void;
+}
+
+export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
+  projects,
+  activeProjectId,
+  onSelectProject,
+  onCreateBlank,
+  onLoadSample,
+  onImportProject,
+  onDeleteProject,
+}) => {
+  const [newName, setNewName] = useState('');
+  const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
+    null
+  );
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newName.trim() || 'شجره‌نامه خاندان من';
+    onCreateBlank(trimmed);
+    setNewName('');
+    setStatusMessage({ type: 'ok', text: `پروژه «${trimmed}» ساخته و فعال شد.` });
+  };
+
+  const handleExportJson = () => {
+    if (!activeProject) return;
+    const json = serializeProjectJson(activeProject);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shajareh-negar-${activeProject.id}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusMessage({ type: 'ok', text: 'فایل پشتیبان JSON با موفقیت دانلود شد.' });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { project, error } = parseProjectJson(text);
+      if (error || !project) {
+        setStatusMessage({ type: 'err', text: error || 'خطا در خواندن فایل.' });
+        return;
+      }
+      onImportProject(project);
+      setStatusMessage({
+        type: 'ok',
+        text: `پروژه «${project.name}» با ${toPersianDigits(project.people.length)} عضو بازیابی شد.`,
+      });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'خطا در بارگذاری فایل پشتیبان.' });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10 space-y-6">
+      <div>
+        <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
+          پروژه‌ها و پشتیبان‌گیری
+        </h2>
+        <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1">
+          تمام اطلاعات به‌صورت خودکار در حافظه مرورگر شما ذخیره می‌شود و هر زمان می‌توانید نسخه پشتیبان JSON بگیرید.
+        </p>
+      </div>
+
+      {statusMessage && (
+        <div
+          className={`p-3.5 rounded-2xl text-xs sm:text-sm font-semibold border ${
+            statusMessage.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+          }`}
+        >
+          {statusMessage.text}
+        </div>
+      )}
+
+      {/* Quick actions: Create Blank / Load Sample / Backup & Restore */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <form
+          onSubmit={handleCreate}
+          className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 space-y-3"
+        >
+          <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-400 font-bold text-sm">
+            <FilePlus2 className="w-5 h-5" />
+            شروع شجره‌نامه خالی
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            یک پروژه کاملاً خالی برای ثبت شجره‌نامه خاندان خودتان ایجاد کنید.
+          </p>
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="نام خاندان (مثلاً: خاندان رضایی)"
+              className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
+            />
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-bold shrink-0"
+            >
+              ساخت
+            </button>
+          </div>
+        </form>
+
+        <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 space-y-3">
+          <div className="flex items-center gap-2 text-gold-700 dark:text-gold-400 font-bold text-sm">
+            <FolderOpen className="w-5 h-5" />
+            پشتیبان‌گیری و بازیابی (JSON)
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            از پروژه فعال فایل پشتیبان بگیرید یا آن را روی گوشی و کامپیوتر دیگر منتقل کنید.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={handleExportJson}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-800/20"
+            >
+              <Download className="w-4 h-4" />
+              دانلود پشتیبان JSON
+            </button>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ivory-100 dark:bg-stone-800 text-stone-800 dark:text-stone-100 text-xs font-bold border border-ivory-300 dark:border-stone-700"
+            >
+              <Upload className="w-4 h-4" />
+              بازیابی از فایل JSON
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              onClick={() => {
+                onLoadSample();
+                setStatusMessage({ type: 'ok', text: 'شجره‌نامه نمونه خاندان سپهری بارگذاری شد.' });
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gold-500/15 text-gold-700 dark:text-gold-400 text-xs font-bold border border-gold-500/30"
+            >
+              <Sparkles className="w-4 h-4" />
+              بارگذاری نمونه آماده
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Saved projects list */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-extrabold text-stone-700 dark:text-stone-300">
+          پروژه‌های ذخیره‌شده ({toPersianDigits(projects.length)})
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {projects.map((proj) => {
+            const isActive = proj.id === activeProjectId;
+            return (
+              <div
+                key={proj.id}
+                className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                  isActive
+                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-700 shadow-xs'
+                    : 'bg-white dark:bg-stone-900 border-ivory-300 dark:border-stone-800'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-bold text-stone-900 dark:text-stone-100 truncate">
+                      {proj.name}
+                    </h4>
+                    {isActive && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        فعال
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+                    {toPersianDigits(proj.people.length)} عضو • قطع کتاب: {proj.bookSettings.pageSize}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {!isActive && (
+                    <button
+                      onClick={() => onSelectProject(proj.id)}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold"
+                    >
+                      باز کردن
+                    </button>
+                  )}
+                  {projects.length > 1 && (
+                    <button
+                      onClick={() => onDeleteProject(proj.id)}
+                      title="حذف پروژه"
+                      className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
