@@ -36,35 +36,62 @@ jobs:
       - name: Build web assets
         run: npm run build
 
-      - name: Add and sync Capacitor Android project
+      - name: Add Capacitor Android project, generate native branding assets & sync
         run: |
           npx cap add android
+          node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Build Debug APK
+      - name: Set Android versionCode (7) and versionName (7.0.0)
+        run: |
+          sed -i -E 's/versionCode [0-9]+/versionCode 7/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "7.0.0"/' android/app/build.gradle
+          grep -E "versionCode|versionName" android/app/build.gradle
+
+      - name: Build Unsigned Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk shajareh-negar-android.apk
+      - name: Align, Sign & Verify Release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUILD_TOOLS_DIR="$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* | sort -V | tail -n 1)"
+          echo "Using Android build-tools: $BUILD_TOOLS_DIR"
 
-      - name: Upload APK artifact
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/release.keystore
+          chmod 600 android/app/release.keystore
+
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          ALIGNED_APK="android/app/build/outputs/apk/release/app-release-aligned.apk"
+
+          "$BUILD_TOOLS_DIR/zipalign" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
+          "$BUILD_TOOLS_DIR/apksigner" sign             --ks android/app/release.keystore             --ks-key-alias "$ANDROID_KEY_ALIAS"             --ks-pass env:ANDROID_KEYSTORE_PASSWORD             --key-pass env:ANDROID_KEY_PASSWORD             --out shajareh-negar-android.apk             "$ALIGNED_APK"
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose shajareh-negar-android.apk
+          rm -f android/app/release.keystore
+          ls -lh shajareh-negar-android.apk
+
+      - name: Upload Signed Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: shajareh-negar-android-apk
           path: shajareh-negar-android.apk
 
-      - name: Publish Android APK to GitHub Release
+      - name: Publish Signed Release APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v6.0-android"
+          TAG="v7.0-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
+            gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk \
-              --title "شجره‌نگار نسخه ۶ — استودیو کتاب نفیس، خاطرات صوتی QR و تاریخچه تغییرات (APK)" \
-              --notes "نسخه ۶ اپلیکیشن اندروید شجره‌نگار با استودیو کتاب نفیس چاپخانه‌ای (صفحه بسم‌الله و شمسه، انتخاب فونت و چیدمان دوستونه، حاشیه صحافی، یادبود درگذشتگان، آمار خاندان و صفحات یادگاری)، ضبط و آپلود خاطره صوتی با کد QR روی کتاب PDF، و گزارش تغییرات راوی‌ها با امکان بازگردانی نسخه. فایل shajareh-negar-android.apk را دانلود و نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۷ — نسخه امضاشده رسمی اندروید، آپدیت خودکار و طراحی بومی (APK)"               --notes "نسخه ۷.۰.۰ امضاشده رسمی اپلیکیشن اندروید شجره‌نگار با امضای Release معتبر (نصب بروزرسانی‌های آینده روی نسخه قبلی بدون پاک شدن داده‌ها)، سیستم بررسی و اعلان خودکار آپدیت داخل برنامه (اندروید و PWA)، آیکون اختصاصی شجره‌نگار، صفحه شروع (Splash Screen) برندینگ‌شده، هماهنگی نوار وضعیت و مدیریت هوشمند دکمه بازگشت گوشی. فایل shajareh-negar-android.apk را دانلود و نصب کنید."
           fi

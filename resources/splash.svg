@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920" width="1080" height="1920">
+  <defs>
+    <radialGradient id="splashBg" cx="50%" cy="44%" r="65%">
+      <stop offset="0%" stop-color="#175A44"/>
+      <stop offset="55%" stop-color="#0F3D2E"/>
+      <stop offset="100%" stop-color="#072118"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#F6DF9E"/>
+      <stop offset="50%" stop-color="#D8B36A"/>
+      <stop offset="100%" stop-color="#A67C2E"/>
+    </linearGradient>
+  </defs>
+  <rect width="1080" height="1920" fill="url(#splashBg)"/>
+  <!-- Decorative frame -->
+  <rect x="64" y="64" width="952" height="1792" rx="48" fill="none" stroke="url(#gold)" stroke-width="3" stroke-opacity="0.32"/>
+  <rect x="84" y="84" width="912" height="1752" rx="36" fill="none" stroke="url(#gold)" stroke-width="1.5" stroke-opacity="0.22"/>
+  <!-- Corner diamonds -->
+  <g fill="url(#gold)" fill-opacity="0.45">
+    <polygon points="108,108 126,126 108,144 90,126"/>
+    <polygon points="972,108 990,126 972,144 954,126"/>
+    <polygon points="108,1776 126,1794 108,1812 90,1794"/>
+    <polygon points="972,1776 990,1794 972,1812 954,1794"/>
+  </g>
+  <!-- Center emblem -->
+  <g transform="translate(540 840)">
+    <circle r="240" fill="#0B2E22" fill-opacity="0.5" stroke="url(#gold)" stroke-width="4" stroke-opacity="0.5"/>
+    <circle r="214" fill="none" stroke="url(#gold)" stroke-width="2" stroke-opacity="0.35" stroke-dasharray="12 10"/>
+    <g transform="translate(-256 -256)">
+      <g stroke="url(#gold)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M256 396 L256 172" stroke-width="14"/>
+        <path d="M210 396 Q256 378 302 396" stroke-width="10"/>
+        <path d="M256 322 C218 320 192 294 180 260" stroke-width="10"/>
+        <path d="M256 322 C294 320 320 294 332 260" stroke-width="10"/>
+        <path d="M256 246 C226 242 206 220 196 190" stroke-width="9"/>
+        <path d="M256 246 C286 242 306 220 316 190" stroke-width="9"/>
+      </g>
+      <g fill="url(#gold)" stroke="#0F3D2E" stroke-width="4">
+        <circle cx="256" cy="136" r="24"/>
+        <circle cx="194" cy="186" r="18"/>
+        <circle cx="318" cy="186" r="18"/>
+        <circle cx="176" cy="256" r="19"/>
+        <circle cx="336" cy="256" r="19"/>
+        <circle cx="256" cy="256" r="15"/>
+      </g>
+      <path d="M256 84 L264 100 L282 103 L269 114 L272 131 L256 122 L240 131 L243 114 L230 103 L248 100 Z" fill="#F6DF9E"/>
+    </g>
+  </g>
+  <!-- Ornamental gold divider below emblem -->
+  <g transform="translate(540 1180)">
+    <line x1="-200" y1="0" x2="-28" y2="0" stroke="url(#gold)" stroke-width="3" stroke-opacity="0.65"/>
+    <polygon points="0,-12 12,0 0,12 -12,0" fill="url(#gold)"/>
+    <line x1="28" y1="0" x2="200" y2="0" stroke="url(#gold)" stroke-width="3" stroke-opacity="0.65"/>
+    <circle cx="-212" cy="0" r="4" fill="url(#gold)" fill-opacity="0.7"/>
+    <circle cx="212" cy="0" r="4" fill="url(#gold)" fill-opacity="0.7"/>
+  </g>
+</svg>

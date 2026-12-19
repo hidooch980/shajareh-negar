@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#F6DF9E"/>
+      <stop offset="50%" stop-color="#D8B36A"/>
+      <stop offset="100%" stop-color="#A67C2E"/>
+    </linearGradient>
+  </defs>
+  <!-- Adaptive icon safe zone (centered inside 66% inner circle) -->
+  <g transform="translate(256 256) scale(0.68) translate(-256 -256)">
+    <circle cx="256" cy="256" r="184" fill="none" stroke="url(#gold)" stroke-width="5" stroke-opacity="0.45"/>
+    <g stroke="url(#gold)" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M256 396 L256 172" stroke-width="16"/>
+      <path d="M210 396 Q256 378 302 396" stroke-width="12"/>
+      <path d="M256 322 C218 320 192 294 180 260" stroke-width="12"/>
+      <path d="M256 322 C294 320 320 294 332 260" stroke-width="12"/>
+      <path d="M256 246 C226 242 206 220 196 190" stroke-width="11"/>
+      <path d="M256 246 C286 242 306 220 316 190" stroke-width="11"/>
+    </g>
+    <g fill="url(#gold)" stroke="#0F3D2E" stroke-width="5">
+      <circle cx="256" cy="136" r="26"/>
+      <circle cx="194" cy="186" r="20"/>
+      <circle cx="318" cy="186" r="20"/>
+      <circle cx="176" cy="256" r="21"/>
+      <circle cx="336" cy="256" r="21"/>
+      <circle cx="256" cy="256" r="16"/>
+    </g>
+    <path d="M256 84 L264 100 L282 103 L269 114 L272 131 L256 122 L240 131 L243 114 L230 103 L248 100 Z" fill="#F6DF9E"/>
+  </g>
+</svg>

@@ -57,11 +57,11 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   return (
     <>
-      <header className="no-print sticky top-0 z-30 border-b border-ivory-300/80 dark:border-stone-800 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md">
+      <header className="no-print sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-ivory-300/80 dark:border-stone-800 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-emerald-800 to-emerald-950 text-gold-400 flex items-center justify-center shadow-sm border border-gold-500/40 shrink-0">
-              <GitFork className="w-5 h-5" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-sm border border-gold-500/40 shrink-0 bg-emerald-950">
+              <img src="./icon.svg" alt="شجره‌نگار" className="w-full h-full object-cover" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -69,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۶
+                  نسخه ۷
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">

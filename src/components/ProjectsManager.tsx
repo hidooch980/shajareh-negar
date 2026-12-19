@@ -17,6 +17,7 @@ import {
 import { FamilyProject, Person, ProjectCollaborator } from '../types/family';
 import { ROLE_META } from '../utils/permissions';
 import { CsvImportPanel } from './CsvImportPanel';
+import { AppUpdateCard } from './UpdateBanner';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
 import { CloudSyncStatus } from '../utils/cloudSync';
@@ -420,6 +421,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
           })}
         </div>
       </div>
+      <AppUpdateCard />
     </div>
   );
 };

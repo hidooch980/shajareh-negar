@@ -53,6 +53,12 @@ import { KinshipModal } from './components/KinshipModal';
 import { AuthModal } from './components/AuthModal';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
 import { ActivityLogModal } from './components/ActivityLogModal';
+import { UpdateBanner } from './components/UpdateBanner';
+import {
+  hideNativeSplashScreen,
+  registerAndroidBackHandler,
+  syncNativeStatusBar,
+} from './utils/nativeAndroid';
 import {
   ActivityActionType,
   buildActivitySummary,
@@ -93,6 +99,7 @@ export const App: React.FC = () => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
   const [activityLogModalOpen, setActivityLogModalOpen] = useState(false);
+  const [exitToast, setExitToast] = useState<string | null>(null);
   const bookLogTimerRef = useRef<number | null>(null);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
@@ -154,7 +161,60 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
     saveThemePreference(darkMode ? 'dark' : 'light');
+    syncNativeStatusBar(darkMode);
   }, [darkMode]);
+
+  // Hide native Capacitor SplashScreen once React mounts
+  useEffect(() => {
+    hideNativeSplashScreen();
+  }, []);
+
+  // Keep latest modal & tab state in a ref for Android hardware Back button handling
+  const backStateRef = useRef({
+    activeTab,
+    modalOpen: modalState.open,
+    kinshipOpen: kinshipModal.open,
+    authOpen: authModalOpen,
+    collabOpen: collaboratorsModalOpen,
+    activityOpen: activityLogModalOpen,
+  });
+  backStateRef.current = {
+    activeTab,
+    modalOpen: modalState.open,
+    kinshipOpen: kinshipModal.open,
+    authOpen: authModalOpen,
+    collabOpen: collaboratorsModalOpen,
+    activityOpen: activityLogModalOpen,
+  };
+
+  useEffect(() => {
+    let toastTimer: number | null = null;
+    const cleanup = registerAndroidBackHandler({
+      hasOpenModal: () => {
+        const s = backStateRef.current;
+        return s.activityOpen || s.collabOpen || s.authOpen || s.kinshipOpen || s.modalOpen;
+      },
+      closeTopModal: () => {
+        const s = backStateRef.current;
+        if (s.activityOpen) setActivityLogModalOpen(false);
+        else if (s.collabOpen) setCollaboratorsModalOpen(false);
+        else if (s.authOpen) setAuthModalOpen(false);
+        else if (s.kinshipOpen) setKinshipModal({ open: false });
+        else if (s.modalOpen) setModalState({ open: false });
+      },
+      getActiveTab: () => backStateRef.current.activeTab,
+      navigateToTree: () => setActiveTab('tree'),
+      onShowExitToast: (msg) => {
+        setExitToast(msg);
+        if (toastTimer) window.clearTimeout(toastTimer);
+        toastTimer = window.setTimeout(() => setExitToast(null), 2000);
+      },
+    });
+    return () => {
+      if (toastTimer) window.clearTimeout(toastTimer);
+      cleanup();
+    };
+  }, []);
 
   const performCloudSync = useCallback(async (userId: string, userEmail?: string | null) => {
     setSyncStatus('syncing');
@@ -992,6 +1052,18 @@ export const App: React.FC = () => {
           setAuthModalOpen(true);
         }}
       />
+
+      <UpdateBanner />
+
+      {exitToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print fixed left-1/2 -translate-x-1/2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-50 px-4 py-2.5 rounded-2xl bg-stone-900/95 text-white text-xs font-bold shadow-xl border border-stone-700 whitespace-nowrap"
+        >
+          {exitToast}
+        </div>
+      )}
     </div>
   );
 };
