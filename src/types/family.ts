@@ -17,7 +17,22 @@ export interface Person {
   spouseIds: string[];
 }
 
-export type CoverTheme = 'classic-gold' | 'persian-heritage' | 'modern-minimal';
+export interface GalleryItem {
+  id: string;
+  title: string;
+  date?: string;
+  description?: string;
+  imageDataUrl: string;
+  taggedMemberIds: string[];
+}
+
+export type CoverTheme =
+  | 'classic-gold'
+  | 'persian-heritage'
+  | 'modern-minimal'
+  | 'lapis-tazhib'
+  | 'vintage-album';
+
 export type PageSize = 'A4' | 'A5' | 'B5';
 
 export interface BookSettings {
@@ -34,6 +49,8 @@ export interface BookSettings {
   includeToc: boolean;
   includeTreeDiagram: boolean;
   includeChapters: boolean;
+  includeTimeline: boolean;
+  includeGallery: boolean;
   includeIndex: boolean;
 }
 
@@ -44,6 +61,7 @@ export interface FamilyProject {
   createdAt: string;
   updatedAt: string;
   people: Person[];
+  gallery: GalleryItem[];
   bookSettings: BookSettings;
 }
 
@@ -83,4 +101,4 @@ export interface TreeLayout {
   maxGeneration: number;
 }
 
-export type AppTab = 'tree' | 'directory' | 'book' | 'projects';
+export type AppTab = 'tree' | 'directory' | 'memories' | 'book' | 'projects';

@@ -93,3 +93,59 @@ export function downloadSvgFile(svgContent: string, filename: string): void {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+export async function downloadTreePng(
+  layout: TreeLayout,
+  title = 'شجره‌نامه خانوادگی',
+  filename = 'shajareh-tree.png'
+): Promise<void> {
+  const svgContent = generateTreeSvgString(layout, title);
+  const headerHeight = 64;
+  const totalWidth = Math.ceil(layout.width);
+  const totalHeight = Math.ceil(layout.height + headerHeight);
+  const scale = Math.min(2, 3200 / Math.max(totalWidth, totalHeight, 1));
+
+  const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(svgBlob);
+
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('تبدیل نمودار به تصویر PNG ناموفق بود.'));
+    };
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(totalWidth * scale);
+      canvas.height = Math.round(totalHeight * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        reject(new Error('مرورگر از خروجی PNG پشتیبانی نمی‌کند.'));
+        return;
+      }
+      ctx.fillStyle = '#FDFBF7';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0, totalWidth, totalHeight);
+      URL.revokeObjectURL(url);
+
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          reject(new Error('ساخت فایل PNG ناموفق بود.'));
+          return;
+        }
+        const pngUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = pngUrl;
+        a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(pngUrl);
+        resolve();
+      }, 'image/png');
+    };
+    img.src = url;
+  });
+}

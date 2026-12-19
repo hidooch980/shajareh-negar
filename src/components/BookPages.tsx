@@ -107,6 +107,84 @@ const CoverPage: React.FC<{ settings: BookSettings }> = ({ settings }) => {
     );
   }
 
+  if (settings.coverTheme === 'lapis-tazhib') {
+    return (
+      <div className="w-full h-full bg-[#0E224A] text-[#FAF5E8] p-10 flex flex-col justify-between relative">
+        <div className="absolute inset-5 border-2 border-[#E2BA68] pointer-events-none" />
+        <div className="absolute inset-8 border border-[#E2BA68]/50 pointer-events-none" />
+        <div className="absolute top-6 right-6 w-10 h-10 border-t-4 border-r-4 border-[#F3D28B]" />
+        <div className="absolute top-6 left-6 w-10 h-10 border-t-4 border-l-4 border-[#F3D28B]" />
+        <div className="absolute bottom-6 right-6 w-10 h-10 border-b-4 border-r-4 border-[#F3D28B]" />
+        <div className="absolute bottom-6 left-6 w-10 h-10 border-b-4 border-l-4 border-[#F3D28B]" />
+
+        <div className="relative z-10 text-center pt-10">
+          <div className="inline-block px-5 py-1.5 rounded-full border border-[#F3D28B]/60 text-[#F3D28B] text-xs font-bold">
+            تبارنامه زرین • تذهیب لاجوردی
+          </div>
+        </div>
+
+        <div className="relative z-10 text-center px-6">
+          <div className="w-24 h-24 mx-auto mb-8 rotate-45 border-2 border-[#F3D28B] bg-[#16346D] flex items-center justify-center shadow-lg">
+            <div className="-rotate-45 text-[#F3D28B] font-black text-2xl">
+              {getInitials(settings.familyName || 'خاندان')}
+            </div>
+          </div>
+          <h1 className="text-4xl font-black text-[#FFF2CF] leading-snug">
+            {settings.title || 'شجره‌نامه خانوادگی'}
+          </h1>
+          <div className="w-32 h-0.5 bg-gradient-to-r from-transparent via-[#F3D28B] to-transparent mx-auto my-6" />
+          <p className="text-base text-[#D7E2F5] leading-relaxed max-w-md mx-auto">
+            {settings.subtitle}
+          </p>
+          <div className="mt-8 inline-block px-6 py-2 rounded-xl bg-[#16346D] border border-[#E2BA68]/60 text-[#F3D28B] text-lg font-bold">
+            {settings.familyName}
+          </div>
+        </div>
+
+        <div className="relative z-10 text-center pb-8 text-sm text-[#F3D28B] space-y-1">
+          <div>گردآورنده: {settings.author}</div>
+          <div className="text-xs text-[#D7E2F5]/80">
+            سال تدوین: {toPersianDigits(settings.publicationYear)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (settings.coverTheme === 'vintage-album') {
+    return (
+      <div className="w-full h-full bg-[#F4ECDD] text-[#3B2A1E] p-12 flex flex-col justify-between relative">
+        <div className="absolute inset-6 border border-[#8C6A4A]/60 pointer-events-none" />
+        <div className="absolute inset-9 border-2 border-double border-[#6E4F35]/50 pointer-events-none" />
+
+        <div className="relative z-10 text-center pt-8">
+          <p className="text-xs font-bold tracking-widest text-[#8C6A4A]">
+            آلبوم خاطرات و نسب‌نامه خاندان
+          </p>
+        </div>
+
+        <div className="relative z-10 text-center px-6">
+          <div className="w-20 h-20 mx-auto mb-6 rounded-full bg-[#8B3A2B] text-[#F4ECDD] border-4 border-[#D6B894] flex items-center justify-center font-black text-xl shadow-md">
+            {toPersianDigits(settings.publicationYear)}
+          </div>
+          <h1 className="text-4xl font-black text-[#2E1F14] leading-snug">
+            {settings.title || 'شجره‌نامه خانوادگی'}
+          </h1>
+          <p className="mt-5 text-base text-[#5C4433] leading-relaxed max-w-md mx-auto">
+            {settings.subtitle}
+          </p>
+          <div className="mt-8 inline-block px-6 py-1.5 border-y-2 border-[#8C6A4A] text-[#3B2A1E] font-extrabold text-lg">
+            {settings.familyName}
+          </div>
+        </div>
+
+        <div className="relative z-10 text-center pb-8 text-sm text-[#5C4433]">
+          به کوشش: <strong className="text-[#2E1F14]">{settings.author}</strong>
+        </div>
+      </div>
+    );
+  }
+
   // modern-minimal
   return (
     <div className="w-full h-full bg-white text-stone-900 p-14 flex flex-col justify-between relative">
@@ -452,6 +530,110 @@ export const BookPages: React.FC<BookPagesProps> = ({
                     </div>
                   );
                 })}
+              </div>
+
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+            </div>
+          );
+        }
+
+        if (page.kind === 'timeline') {
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} rounded-md p-10 sm:p-12`}
+            >
+              <div className="border-b-2 border-emerald-900/20 pb-3 mb-6 flex items-baseline justify-between">
+                <div>
+                  <p className="text-xs font-bold text-gold-700">گاه‌شمار تاریخی</p>
+                  <h2 className="text-xl font-black text-emerald-950">
+                    خط زمانی خاندان {settings.familyName}
+                  </h2>
+                </div>
+                {page.totalParts > 1 && (
+                  <span className="text-xs text-stone-500">
+                    بخش {toPersianDigits(page.partIndex)} از {toPersianDigits(page.totalParts)}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2.5 pr-4 border-r-2 border-gold-500/50">
+                {page.events.map((ev) => (
+                  <div key={ev.id} className="flex items-baseline justify-between gap-3 py-1 border-b border-stone-100 text-xs">
+                    <div className="min-w-0">
+                      <span className="font-extrabold text-emerald-900 ml-2">
+                        {ev.dateLabel}
+                      </span>
+                      <span className="font-bold text-stone-900">{ev.title}</span>
+                      {ev.subtitle && (
+                        <span className="text-stone-500 mr-1.5">— {ev.subtitle}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+            </div>
+          );
+        }
+
+        if (page.kind === 'gallery') {
+          const personMap = new Map(people.map((p) => [p.id, p]));
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} rounded-md p-9 sm:p-11`}
+            >
+              <div className="border-b-2 border-emerald-900/20 pb-3 mb-5 flex items-baseline justify-between">
+                <div>
+                  <p className="text-xs font-bold text-gold-700">آلبوم یادگاری</p>
+                  <h2 className="text-xl font-black text-emerald-950">
+                    گالری تصاویر خاندان
+                  </h2>
+                </div>
+                {page.totalParts > 1 && (
+                  <span className="text-xs text-stone-500">
+                    بخش {toPersianDigits(page.partIndex)} از {toPersianDigits(page.totalParts)}
+                  </span>
+                )}
+              </div>
+
+              <div className={`grid gap-4 ${settings.pageSize === 'A5' ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                {page.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-xl overflow-hidden border border-ivory-300 bg-ivory-50/60"
+                  >
+                    <img
+                      src={item.imageDataUrl}
+                      alt={item.title}
+                      className="w-full h-44 object-cover"
+                    />
+                    <div className="p-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h3 className="text-xs font-extrabold text-stone-900 truncate">
+                          {item.title}
+                        </h3>
+                        {item.date && (
+                          <span className="text-[10px] font-bold text-gold-700 shrink-0">
+                            {toPersianDigits(item.date)}
+                          </span>
+                        )}
+                      </div>
+                      {item.description && (
+                        <p className="text-[11px] text-stone-600 mt-1 line-clamp-2">
+                          {item.description}
+                        </p>
+                      )}
+                      {item.taggedMemberIds.length > 0 && (
+                        <p className="text-[10px] text-stone-500 mt-1 truncate">
+                          اعضا: {item.taggedMemberIds.map((id) => personMap.get(id)?.fullName).filter(Boolean).join('، ')}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
 
               <PageFooter pageNumber={page.pageNumber} title={settings.title} />

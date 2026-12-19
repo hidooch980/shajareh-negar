@@ -1,4 +1,4 @@
-import { BookSettings, FamilyProject, Person } from '../types/family';
+import { BookSettings, FamilyProject, GalleryItem, Person } from '../types/family';
 
 const STORAGE_KEY = 'shajareh_negar_projects_v1';
 const ACTIVE_KEY = 'shajareh_negar_active_v1';
@@ -20,6 +20,8 @@ export function defaultBookSettings(familyName = 'خاندان ما'): BookSetti
     includeToc: true,
     includeTreeDiagram: true,
     includeChapters: true,
+    includeTimeline: true,
+    includeGallery: true,
     includeIndex: true,
   };
 }
@@ -33,6 +35,7 @@ export function createEmptyProject(name = 'شجره‌نامه جدید'): Famil
     createdAt: now,
     updatedAt: now,
     people: [],
+    gallery: [],
     bookSettings: defaultBookSettings(name),
   };
 }
@@ -71,6 +74,26 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
     });
   }
 
+  const gallery: GalleryItem[] = [];
+  if (Array.isArray(obj.gallery)) {
+    for (const g of obj.gallery) {
+      if (!g || typeof g !== 'object') continue;
+      const gi = g as Record<string, unknown>;
+      if (typeof gi.id === 'string' && typeof gi.title === 'string' && typeof gi.imageDataUrl === 'string') {
+        gallery.push({
+          id: gi.id,
+          title: gi.title,
+          date: typeof gi.date === 'string' ? gi.date : undefined,
+          description: typeof gi.description === 'string' ? gi.description : undefined,
+          imageDataUrl: gi.imageDataUrl,
+          taggedMemberIds: Array.isArray(gi.taggedMemberIds)
+            ? gi.taggedMemberIds.filter((x): x is string => typeof x === 'string')
+            : [],
+        });
+      }
+    }
+  }
+
   const bs = (obj.bookSettings && typeof obj.bookSettings === 'object'
     ? obj.bookSettings
     : {}) as Partial<BookSettings>;
@@ -88,6 +111,7 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : now,
     updatedAt: now,
     people,
+    gallery,
     bookSettings: {
       ...defaults,
       ...bs,

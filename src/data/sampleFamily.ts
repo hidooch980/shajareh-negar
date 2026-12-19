@@ -23,8 +23,11 @@ export function createSampleProject(): FamilyProject {
       includeToc: true,
       includeTreeDiagram: true,
       includeChapters: true,
+      includeTimeline: true,
+      includeGallery: true,
       includeIndex: true,
     },
+    gallery: [],
     people: [
       // نسل اول
       {

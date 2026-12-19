@@ -3,21 +3,23 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Image as ImageIcon,
   FileText,
   Layers,
   Printer,
   Sliders,
   Smartphone,
 } from 'lucide-react';
-import { BookSettings, CoverTheme, PageSize, Person } from '../types/family';
+import { BookSettings, CoverTheme, GalleryItem, PageSize, Person } from '../types/family';
 import { compileBook } from '../utils/bookEngine';
 import { computeTreeLayout } from '../utils/layoutEngine';
-import { downloadSvgFile, generateTreeSvgString } from '../utils/svgExport';
+import { downloadSvgFile, downloadTreePng, generateTreeSvgString } from '../utils/svgExport';
 import { toPersianDigits } from '../utils/persian';
 import { BookPages } from './BookPages';
 
 interface BookStudioProps {
   people: Person[];
+  gallery: GalleryItem[];
   settings: BookSettings;
   onUpdateSettings: (next: BookSettings) => void;
 }
@@ -36,6 +38,18 @@ const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string
     swatch: 'bg-[#FAF3E3] border-[#0E6B6B]',
   },
   {
+    id: 'lapis-tazhib',
+    name: 'تذهیب لاجوردی',
+    desc: 'آبی لاجوردی اصیل با قاب طلایی',
+    swatch: 'bg-[#0E224A] border-[#F3D28B]',
+  },
+  {
+    id: 'vintage-album',
+    name: 'آلبوم خاطرات',
+    desc: 'سپیا و کاهی نوستالژیک',
+    swatch: 'bg-[#F4ECDD] border-[#8B3A2B]',
+  },
+  {
     id: 'modern-minimal',
     name: 'مدرن مینیمال',
     desc: 'سفید editorial با تایپوگرافی شاخص',
@@ -52,11 +66,12 @@ const PAGE_SIZES: { id: PageSize; label: string; mm: string; pxW: number; pxH: n
 
 export const BookStudio: React.FC<BookStudioProps> = ({
   people,
+  gallery,
   settings,
   onUpdateSettings,
 }) => {
   const layout = useMemo(() => computeTreeLayout(people), [people]);
-  const compiled = useMemo(() => compileBook(people, settings), [people, settings]);
+  const compiled = useMemo(() => compileBook(people, settings, gallery), [people, settings, gallery]);
 
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(360);
@@ -98,6 +113,19 @@ export const BookStudio: React.FC<BookStudioProps> = ({
     downloadSvgFile(svg, `shajareh-${settings.familyName || 'tree'}.svg`);
   };
 
+  const handleDownloadPng = async () => {
+    try {
+      await downloadTreePng(
+        layout,
+        settings.title || 'شجره‌نامه',
+        `shajareh-${settings.familyName || 'tree'}.png`
+      );
+    } catch {
+      // Fallback to SVG if canvas blocked
+      handleDownloadSvg();
+    }
+  };
+
   const sizeMeta = PAGE_SIZES.find((s) => s.id === settings.pageSize) ?? PAGE_SIZES[0];
   const previewScale = Math.min(1, Math.max(0.28, (containerWidth - 8) / sizeMeta.pxW));
   const scaledW = Math.round(sizeMeta.pxW * previewScale);
@@ -133,11 +161,18 @@ export const BookStudio: React.FC<BookStudioProps> = ({
             چاپ / ذخیره PDF
           </button>
           <button
+            onClick={handleDownloadPng}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold border border-white/25 transition-colors"
+          >
+            <ImageIcon className="w-4 h-4" />
+            تصویر PNG
+          </button>
+          <button
             onClick={handleDownloadSvg}
-            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold border border-white/20 transition-colors"
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold border border-white/20 transition-colors"
           >
             <Download className="w-4 h-4" />
-            دانلود SVG
+            فایل SVG
           </button>
         </div>
       </div>
@@ -325,6 +360,8 @@ export const BookStudio: React.FC<BookStudioProps> = ({
                     ['includeToc', 'فهرست مطالب'],
                     ['includeTreeDiagram', 'نمودار کل شجره‌نامه'],
                     ['includeChapters', 'فصل‌بندی نسل‌ها با عکس و زندگی‌نامه'],
+                    ['includeTimeline', 'خط زمانی خاندان'],
+                    ['includeGallery', 'گالری تصاویر خاندان'],
                     ['includeIndex', 'نمایه الفبایی اعضا'],
                   ] as [keyof BookSettings, string][]
                 ).map(([key, label]) => (

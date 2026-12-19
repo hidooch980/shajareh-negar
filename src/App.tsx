@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AppTab, BookSettings, FamilyProject, Gender, Person } from './types/family';
+import { AppTab, BookSettings, FamilyProject, GalleryItem, Gender, Person } from './types/family';
 import { createSampleProject } from './data/sampleFamily';
 import {
   createEmptyProject,
@@ -21,9 +21,11 @@ import {
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
 import { MembersDirectory } from './components/MembersDirectory';
+import { MemoriesView } from './components/MemoriesView';
 import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
+import { KinshipModal } from './components/KinshipModal';
 
 type ModalState =
   | { open: false }
@@ -45,6 +47,10 @@ export const App: React.FC = () => {
   const [focusRequest, setFocusRequest] = useState<{ personId: string; nonce: number } | null>(
     null
   );
+  const [kinshipModal, setKinshipModal] = useState<{ open: boolean; initialId?: string | null }>({
+    open: false,
+  });
+  const [highlightedPathIds, setHighlightedPathIds] = useState<string[] | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference() === 'dark');
 
   const activeProject = useMemo(
@@ -137,11 +143,26 @@ export const App: React.FC = () => {
     mutateActiveProject((proj) => ({ ...proj, bookSettings: nextSettings }));
   };
 
+  const handleAddGalleryItem = (item: GalleryItem) => {
+    mutateActiveProject((proj) => ({
+      ...proj,
+      gallery: [item, ...(proj.gallery ?? [])],
+    }));
+  };
+
+  const handleDeleteGalleryItem = (id: string) => {
+    mutateActiveProject((proj) => ({
+      ...proj,
+      gallery: (proj.gallery ?? []).filter((g) => g.id !== id),
+    }));
+  };
+
   const handleCreateBlankProject = (name: string) => {
     const fresh = createEmptyProject(name);
     setProjects((prev) => [fresh, ...prev]);
     setActiveProjectId(fresh.id);
     setSelectedPersonId(null);
+    setHighlightedPathIds(null);
     setActiveTab('tree');
   };
 
@@ -151,6 +172,7 @@ export const App: React.FC = () => {
     setProjects((prev) => [sample, ...prev]);
     setActiveProjectId(sample.id);
     setSelectedPersonId(null);
+    setHighlightedPathIds(null);
     setActiveTab('tree');
   };
 
@@ -162,6 +184,7 @@ export const App: React.FC = () => {
     setProjects((prev) => [unique, ...prev]);
     setActiveProjectId(unique.id);
     setSelectedPersonId(null);
+    setHighlightedPathIds(null);
     setActiveTab('tree');
   };
 
@@ -175,6 +198,7 @@ export const App: React.FC = () => {
       return next;
     });
     setSelectedPersonId(null);
+    setHighlightedPathIds(null);
   };
 
   const modalProps = useMemo(() => {
@@ -261,6 +285,9 @@ export const App: React.FC = () => {
               }
             }}
             focusRequest={focusRequest}
+            highlightedPathIds={highlightedPathIds}
+            onClearHighlightedPath={() => setHighlightedPathIds(null)}
+            onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
           />
         )}
 
@@ -273,12 +300,28 @@ export const App: React.FC = () => {
               setFocusRequest({ personId, nonce: Date.now() });
             }}
             onAddRootPerson={() => setModalState({ open: true, kind: 'root' })}
+            onOpenKinship={() => setKinshipModal({ open: true, initialId: selectedPersonId })}
+            onOpenCsvImport={() => setActiveTab('projects')}
+          />
+        )}
+
+        {activeTab === 'memories' && (
+          <MemoriesView
+            people={activeProject.people}
+            gallery={activeProject.gallery ?? []}
+            onAddGalleryItem={handleAddGalleryItem}
+            onDeleteGalleryItem={handleDeleteGalleryItem}
+            onJumpToTree={(personId) => {
+              setActiveTab('tree');
+              setFocusRequest({ personId, nonce: Date.now() });
+            }}
           />
         )}
 
         {activeTab === 'book' && (
           <BookStudio
             people={activeProject.people}
+            gallery={activeProject.gallery ?? []}
             settings={activeProject.bookSettings}
             onUpdateSettings={handleUpdateBookSettings}
           />
@@ -291,11 +334,15 @@ export const App: React.FC = () => {
             onSelectProject={(id) => {
               setActiveProjectId(id);
               setSelectedPersonId(null);
+              setHighlightedPathIds(null);
             }}
             onCreateBlank={handleCreateBlankProject}
             onLoadSample={handleLoadSample}
             onImportProject={handleImportProject}
             onDeleteProject={handleDeleteProject}
+            onCsvImportPeople={(mergedPeople) => {
+              mutateActiveProject((proj) => ({ ...proj, people: mergedPeople }));
+            }}
           />
         )}
       </main>
@@ -309,6 +356,20 @@ export const App: React.FC = () => {
             ? () => handleDeletePerson(modalState.person)
             : undefined
         }
+      />
+
+      <KinshipModal
+        isOpen={kinshipModal.open}
+        people={activeProject.people}
+        initialPersonAId={kinshipModal.initialId}
+        onClose={() => setKinshipModal({ open: false })}
+        onHighlightPath={(pathIds) => {
+          setHighlightedPathIds(pathIds);
+          setActiveTab('tree');
+          if (pathIds[0]) {
+            setFocusRequest({ personId: pathIds[0], nonce: Date.now() });
+          }
+        }}
       />
     </div>
   );

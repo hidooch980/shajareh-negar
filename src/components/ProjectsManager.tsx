@@ -8,7 +8,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { FamilyProject } from '../types/family';
+import { FamilyProject, Person } from '../types/family';
+import { CsvImportPanel } from './CsvImportPanel';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
 
@@ -20,6 +21,7 @@ interface ProjectsManagerProps {
   onLoadSample: () => void;
   onImportProject: (project: FamilyProject) => void;
   onDeleteProject: (id: string) => void;
+  onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
 }
 
 export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
@@ -30,6 +32,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   onLoadSample,
   onImportProject,
   onDeleteProject,
+  onCsvImportPeople,
 }) => {
   const [newName, setNewName] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -180,6 +183,20 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Bulk CSV / Excel Import */}
+      {activeProject && (
+        <CsvImportPanel
+          existingPeople={activeProject.people}
+          onImportPeople={(merged, added) => {
+            onCsvImportPeople(merged, added);
+            setStatusMessage({
+              type: 'ok',
+              text: `${toPersianDigits(added)} عضو از فایل CSV به پروژه فعال اضافه شد.`,
+            });
+          }}
+        />
+      )}
 
       {/* Saved projects list */}
       <div className="space-y-3">

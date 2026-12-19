@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Edit3, GitFork, MapPin, Plus, Search, Users } from 'lucide-react';
+import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, MapPin, Plus, Search, Users } from 'lucide-react';
 import { Person } from '../types/family';
 import { computeGenerations } from '../utils/treeOps';
 import {
@@ -15,6 +15,8 @@ interface MembersDirectoryProps {
   onEditPerson: (person: Person) => void;
   onJumpToTree: (personId: string) => void;
   onAddRootPerson: () => void;
+  onOpenKinship: () => void;
+  onOpenCsvImport: () => void;
 }
 
 export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
@@ -22,6 +24,8 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   onEditPerson,
   onJumpToTree,
   onAddRootPerson,
+  onOpenKinship,
+  onOpenCsvImport,
 }) => {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'alive' | 'deceased'>('all');
@@ -70,13 +74,29 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
             نمایش {toPersianDigits(filtered.length)} از {toPersianDigits(people.length)} عضو ثبت‌شده
           </p>
         </div>
-        <button
-          onClick={onAddRootPerson}
-          className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-bold shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          افزودن عضو جدید
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={onOpenKinship}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-700 text-emerald-900 dark:text-emerald-300 text-xs sm:text-sm font-bold"
+          >
+            <GitBranch className="w-4 h-4" />
+            نسبت فامیلی
+          </button>
+          <button
+            onClick={onOpenCsvImport}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gold-500/15 border border-gold-500/30 text-gold-700 dark:text-gold-400 text-xs sm:text-sm font-bold"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            ورود گروهی CSV
+          </button>
+          <button
+            onClick={onAddRootPerson}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            افزودن عضو
+          </button>
+        </div>
       </div>
 
       {/* Filters bar */}
