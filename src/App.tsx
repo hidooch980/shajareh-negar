@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { AppTab, BookSettings, FamilyProject, GalleryItem, Gender, Person } from './types/family';
 import { createSampleProject } from './data/sampleFamily';
 import {
@@ -16,6 +17,14 @@ import {
   deletePerson,
   updatePersonWithRelations,
 } from './utils/treeOps';
+import { supabase } from './lib/supabase';
+import {
+  CloudSyncStatus,
+  deleteCloudProject,
+  fetchCloudProjects,
+  mergeProjectsByTimestamp,
+  upsertCloudProjects,
+} from './utils/cloudSync';
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
 import { MembersDirectory } from './components/MembersDirectory';
@@ -24,6 +33,7 @@ import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
+import { AuthModal } from './components/AuthModal';
 
 type ModalState =
   | { open: false }
@@ -51,6 +61,19 @@ export const App: React.FC = () => {
   const [highlightedPathIds, setHighlightedPathIds] = useState<string[] | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference() === 'dark');
 
+  // Supabase Auth & Cloud Sync state
+  const [user, setUser] = useState<User | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [forcePasswordChange, setForcePasswordChange] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const projectsRef = useRef<FamilyProject[]>(projects);
+  projectsRef.current = projects;
+  const skipNextAutoSyncRef = useRef(false);
+  const hasInitialSyncCompletedRef = useRef(false);
+
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
     [projects, activeProjectId]
@@ -70,6 +93,90 @@ export const App: React.FC = () => {
     document.documentElement.classList.toggle('dark', darkMode);
     saveThemePreference(darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  const performCloudSync = useCallback(async (userId: string) => {
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const cloudProjects = await fetchCloudProjects(userId);
+      const { merged, toUpload } = mergeProjectsByTimestamp(projectsRef.current, cloudProjects);
+
+      if (toUpload.length > 0) {
+        await upsertCloudProjects(userId, toUpload);
+      }
+
+      skipNextAutoSyncRef.current = true;
+      setProjects(merged.length > 0 ? merged : [createSampleProject()]);
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date().toISOString());
+      hasInitialSyncCompletedRef.current = true;
+    } catch {
+      setSyncStatus('error');
+      setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
+    }
+  }, []);
+
+  // Listen to Supabase Auth session & recovery events
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      const currentUser = data.session?.user ?? null;
+      setUser(currentUser);
+      if (currentUser) {
+        void performCloudSync(currentUser.id);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      const nextUser = session?.user ?? null;
+      setUser(nextUser);
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setForcePasswordChange(true);
+        setAuthModalOpen(true);
+      }
+
+      if (nextUser && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
+        void performCloudSync(nextUser.id);
+      } else if (!nextUser) {
+        hasInitialSyncCompletedRef.current = false;
+        setSyncStatus('idle');
+        setLastSyncedAt(null);
+        setSyncError(null);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [performCloudSync]);
+
+  // Debounced automatic cloud sync on project edits while signed in
+  useEffect(() => {
+    if (!user || !hasInitialSyncCompletedRef.current) return;
+    if (skipNextAutoSyncRef.current) {
+      skipNextAutoSyncRef.current = false;
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      setSyncStatus('syncing');
+      setSyncError(null);
+      try {
+        await upsertCloudProjects(user.id, projectsRef.current);
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date().toISOString());
+      } catch {
+        setSyncStatus('error');
+        setSyncError('ذخیره خودکار در ابر با خطا مواجه شد.');
+      }
+    }, 1200);
+
+    return () => window.clearTimeout(timer);
+  }, [projects, user]);
 
   const mutateActiveProject = (updater: (proj: FamilyProject) => FamilyProject) => {
     if (!activeProject) return;
@@ -213,6 +320,11 @@ export const App: React.FC = () => {
       }
       return next;
     });
+    if (user) {
+      void deleteCloudProject(user.id, id).catch(() => {
+        // Ignore background cloud delete error gracefully
+      });
+    }
     setSelectedPersonId(null);
     setHighlightedPathIds(null);
   };
@@ -303,6 +415,12 @@ export const App: React.FC = () => {
         memberCount={activeProject.people.length}
         darkMode={darkMode}
         onToggleDark={() => setDarkMode((d) => !d)}
+        userEmail={user?.email ?? null}
+        syncStatus={syncStatus}
+        onOpenAuth={() => {
+          setForcePasswordChange(false);
+          setAuthModalOpen(true);
+        }}
       />
 
       <main>
@@ -380,6 +498,16 @@ export const App: React.FC = () => {
             onCsvImportPeople={(mergedPeople) => {
               mutateActiveProject((proj) => ({ ...proj, people: mergedPeople }));
             }}
+            userEmail={user?.email ?? null}
+            syncStatus={syncStatus}
+            lastSyncedAt={lastSyncedAt}
+            onOpenAuth={() => {
+              setForcePasswordChange(false);
+              setAuthModalOpen(true);
+            }}
+            onSyncNow={async () => {
+              if (user) await performCloudSync(user.id);
+            }}
           />
         )}
       </main>
@@ -407,6 +535,23 @@ export const App: React.FC = () => {
           if (pathIds[0]) {
             setFocusRequest({ personId: pathIds[0], nonce: Date.now() });
           }
+        }}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setForcePasswordChange(false);
+        }}
+        user={user}
+        forcePasswordChange={forcePasswordChange}
+        syncStatus={syncStatus}
+        lastSyncedAt={lastSyncedAt}
+        syncError={syncError}
+        projectCount={projects.length}
+        onSyncNow={async () => {
+          if (user) await performCloudSync(user.id);
         }}
       />
     </div>

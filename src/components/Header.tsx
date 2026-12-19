@@ -2,13 +2,17 @@ import React from 'react';
 import {
   BookOpen,
   Clock,
+  Cloud,
   FolderKanban,
   GitFork,
+  Loader2,
   Moon,
+  ShieldCheck,
   Sun,
   Users,
 } from 'lucide-react';
 import { AppTab } from '../types/family';
+import { CloudSyncStatus } from '../utils/cloudSync';
 
 interface HeaderProps {
   activeTab: AppTab;
@@ -17,6 +21,9 @@ interface HeaderProps {
   memberCount: number;
   darkMode: boolean;
   onToggleDark: () => void;
+  userEmail: string | null;
+  syncStatus: CloudSyncStatus;
+  onOpenAuth: () => void;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
@@ -33,6 +40,9 @@ export const Header: React.FC<HeaderProps> = ({
   projectName,
   darkMode,
   onToggleDark,
+  userEmail,
+  syncStatus,
+  onOpenAuth,
 }) => {
   return (
     <>
@@ -48,10 +58,10 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۳
+                  نسخه ۴
                 </span>
               </div>
-              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[175px] sm:max-w-[240px]">
+              <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
                 {projectName}
               </p>
             </div>
@@ -78,7 +88,36 @@ export const Header: React.FC<HeaderProps> = ({
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              onClick={onOpenAuth}
+              title={userEmail ? `حساب ابری: ${userEmail}` : 'ورود با ایمیل و همگام‌سازی ابری'}
+              className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold border transition-colors ${
+                userEmail
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/60'
+                  : 'bg-white dark:bg-stone-900 border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-ivory-100 dark:hover:bg-stone-800'
+              }`}
+            >
+              {userEmail ? (
+                <>
+                  {syncStatus === 'syncing' ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-amber-600 dark:text-amber-400" />
+                  ) : (
+                    <Cloud className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  )}
+                  <span className="hidden sm:inline max-w-[110px] truncate" dir="ltr">
+                    {userEmail.split('@')[0]}
+                  </span>
+                  <span className="sm:hidden">حساب ابری</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <span>ورود / ابری</span>
+                </>
+              )}
+            </button>
+
             <button
               onClick={onToggleDark}
               title={darkMode ? 'حالت روشن' : 'حالت تاریک'}

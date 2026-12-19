@@ -60,9 +60,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v3.0-android"
+          TAG="v4.0-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --title "شجره‌نگار نسخه ۳ — اپلیکیشن اندروید (APK)"               --notes "نسخه نصبی اندروید اپلیکیشن فارسی شجره‌نگار (ساخت شجره‌نامه تعاملی و تبدیل به کتاب PDF). برای نصب روی گوشی اندروید، فایل `shajareh-negar-android.apk` را دانلود و نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk \
+              --title "شجره‌نگار نسخه ۴ — ورود با ایمیل، امنیت RLS و همگام‌سازی ابری (APK)" \
+              --notes "نسخه ۴ اپلیکیشن اندروید شجره‌نگار با ورود واقعی با ایمیل (رمز عبور و لینک جادویی)، بازیابی و تغییر رمز، امنیت دیتابیس Row Level Security (Supabase) و همگام‌سازی ابری خودکار شجره‌نامه‌ها بین موبایل و دسکتاپ. فایل `shajareh-negar-android.apk` را دانلود و نصب کنید."
           fi

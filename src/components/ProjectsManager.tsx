@@ -1,9 +1,12 @@
 import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Cloud,
   Download,
   FilePlus2,
   FolderOpen,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -12,6 +15,7 @@ import { FamilyProject, Person } from '../types/family';
 import { CsvImportPanel } from './CsvImportPanel';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
+import { CloudSyncStatus } from '../utils/cloudSync';
 
 interface ProjectsManagerProps {
   projects: FamilyProject[];
@@ -22,6 +26,11 @@ interface ProjectsManagerProps {
   onImportProject: (project: FamilyProject) => void;
   onDeleteProject: (id: string) => void;
   onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
+  userEmail: string | null;
+  syncStatus: CloudSyncStatus;
+  lastSyncedAt: string | null;
+  onOpenAuth: () => void;
+  onSyncNow: () => Promise<void>;
 }
 
 export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
@@ -33,6 +42,11 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   onImportProject,
   onDeleteProject,
   onCsvImportPeople,
+  userEmail,
+  syncStatus,
+  lastSyncedAt,
+  onOpenAuth,
+  onSyncNow,
 }) => {
   const [newName, setNewName] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -91,11 +105,61 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10 space-y-6">
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
-          پروژه‌ها و پشتیبان‌گیری
+          پروژه‌ها، امنیت و پشتیبان‌گیری
         </h2>
         <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1">
-          تمام اطلاعات به‌صورت خودکار در حافظه مرورگر شما ذخیره می‌شود و هر زمان می‌توانید نسخه پشتیبان JSON بگیرید.
+          تمام اطلاعات روی دستگاه ذخیره می‌شود و با ورود به حساب ابری Supabase به‌صورت خودکار و امن بین دستگاه‌های شما همگام می‌گردد.
         </p>
+      </div>
+
+      {/* Cloud Account & Security Card */}
+      <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-900 to-emerald-950 text-white border border-gold-500/30 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2 text-gold-300 font-bold text-sm">
+            {userEmail ? <Cloud className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+            <span>{userEmail ? 'حساب ابری متصل و امن (Supabase RLS)' : 'ورود با ایمیل و همگام‌سازی ابری'}</span>
+          </div>
+          {userEmail ? (
+            <div className="text-xs text-emerald-100/90 space-y-0.5">
+              <p>
+                ایمیل: <span dir="ltr" className="font-bold text-white">{userEmail}</span>
+              </p>
+              <p>
+                وضعیت:{' '}
+                {syncStatus === 'syncing'
+                  ? 'در حال همگام‌سازی...'
+                  : syncStatus === 'error'
+                    ? 'خطا در همگام‌سازی — دوباره تلاش کنید'
+                    : lastSyncedAt
+                      ? `همگام‌سازی‌شده در ${toPersianDigits(new Date(lastSyncedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }))}`
+                      : 'همگام‌سازی خودکار فعال'}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs text-emerald-100/85 max-w-xl leading-relaxed">
+              با ورود یا ثبت‌نام با ایمیل، شجره‌نامه‌های شما در دیتابیس امن ابری (با دسترسی اختصاصی Row Level Security) ذخیره شده و بین گوشی اندروید و کامپیوتر همگام می‌شوند.
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {userEmail && (
+            <button
+              onClick={() => void onSyncNow()}
+              disabled={syncStatus === 'syncing'}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-60 text-white text-xs font-bold transition-colors"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+              همگام‌سازی
+            </button>
+          )}
+          <button
+            onClick={onOpenAuth}
+            className="px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-emerald-950 text-xs font-extrabold transition-colors shadow-sm"
+          >
+            {userEmail ? 'مدیریت حساب و امنیت' : 'ورود / ثبت‌نام با ایمیل'}
+          </button>
+        </div>
       </div>
 
       {statusMessage && (
