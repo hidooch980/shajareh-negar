@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -13,6 +13,14 @@ import {
   Sparkles,
   Sun,
   UserPlus,
+  ArrowRight,
+  BookOpen,
+  GitBranch,
+  Images,
+  LogIn,
+  Network,
+  TreePine,
+  Users,
 } from 'lucide-react';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { APP_VERSION } from '../utils/appUpdater';
@@ -33,6 +41,34 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   hasPendingInvite,
 }) => {
   const [tab, setTab] = useState<GateTab>('signin');
+  const [screenView, setScreenView] = useState<'landing' | 'auth'>('landing');
+
+  // Android hardware back / browser back returns from auth to landing
+  useEffect(() => {
+    const onPop = () => setScreenView('landing');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const openAuth = (nextTab: GateTab) => {
+    setTab(nextTab);
+    setFeedback(null);
+    setScreenView('auth');
+    try {
+      window.history.pushState({ shajarehAuth: true }, '');
+    } catch {
+      /* ignore */
+    }
+    window.scrollTo?.(0, 0);
+  };
+
+  const backToLanding = () => {
+    if (window.history.state?.shajarehAuth) {
+      window.history.back();
+    } else {
+      setScreenView('landing');
+    }
+  };
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -216,6 +252,107 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     }
   };
 
+  if (screenView === 'landing') {
+    const features = [
+      { icon: TreePine, title: 'رسم شجره‌نامه تعاملی و نمودار دایره‌ای', text: 'نمایش نسل‌به‌نسل با جستجوی هوشمند' },
+      { icon: BookOpen, title: 'استودیو کتاب و خروجی چاپ و EPUB', text: 'طراحی جلد، صفحه‌بندی چاپی و کتاب الکترونیکی' },
+      { icon: Network, title: 'نسبت‌یاب هوشمند فامیلی', text: 'پیدا کردن دقیق نسبت خویشاوندی بین اعضای خانواده' },
+      { icon: Images, title: 'گالری خاطرات و صدای ماندگار', text: 'ثبت عکس‌ها و خاطرات صوتی با کد QR داخل کتاب' },
+      { icon: Users, title: 'همکاری خانوادگی با تعیین نقش', text: 'دعوت از راویان و ویرایشگران با سطح دسترسی مشخص' },
+      { icon: ShieldCheck, title: 'امنیت و پشتیبان‌گیری رمزنگاری‌شده', text: 'حساب ابری اختصاصی، قفل پین‌کد و پشتیبان AES-256' },
+    ];
+    const steps = ['ورود یا ساخت حساب کاربری', 'ثبت اعضای خانواده و خاطرات', 'مشاهده درخت، چاپ کتاب یا ذخیره پشتیبان امن'];
+    return (
+      <div dir="rtl" className="min-h-[100dvh] w-full overflow-x-hidden bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100 pb-[env(safe-area-inset-bottom)]">
+        <header className="sticky top-0 z-20 bg-emerald-950/95 backdrop-blur-md border-b border-gold-400/30 pt-[env(safe-area-inset-top)]">
+          <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-gold-500/20 border border-gold-400/40 flex items-center justify-center text-gold-300">
+                <GitBranch className="w-5 h-5" />
+              </div>
+              <span className="font-extrabold text-lg text-ivory-50">شجره‌نگار</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={onToggleDark} title={darkMode ? 'حالت روشن' : 'حالت تاریک'} className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/10 text-gold-300 border border-gold-400/30">
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+              <button type="button" onClick={() => openAuth('signin')} className="h-9 px-4 rounded-xl bg-gold-500 hover:bg-gold-400 text-emerald-950 font-bold text-sm flex items-center gap-1.5">
+                <LogIn className="w-4 h-4" /> ورود
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {hasPendingInvite && (
+          <div className="max-w-5xl mx-auto px-4 mt-4">
+            <div className="rounded-2xl border border-gold-400/60 bg-gold-500/15 px-4 py-3 flex items-start gap-3 text-sm">
+              <Mail className="w-5 h-5 text-gold-600 dark:text-gold-300 shrink-0 mt-0.5" />
+              <p className="leading-relaxed font-bold">شما برای همکاری در ثبت یک شجره‌نامه دعوت شده‌اید — برای مشاهده و همکاری وارد حساب خود شوید</p>
+            </div>
+          </div>
+        )}
+
+        <section className="max-w-5xl mx-auto px-4 pt-10 pb-8 text-center">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-emerald-900 border border-gold-400/50 flex items-center justify-center text-gold-300 shadow-lg mb-5">
+            <TreePine className="w-8 h-8" />
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-emerald-900 dark:text-gold-300 mb-3">شجره‌نگار</h1>
+          <p className="text-base sm:text-lg leading-loose text-stone-700 dark:text-stone-300 max-w-2xl mx-auto">
+            سامانه اختصاصی ثبت شجره‌نامه، نگهداری میراث خانوادگی و تبدیل آن به کتاب یادگاری
+          </p>
+          <div className="mt-6 max-w-2xl mx-auto rounded-2xl border border-emerald-700/30 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-3 flex items-start gap-3 text-right text-sm">
+            <Lock className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <p className="leading-relaxed"><b>حریم خصوصی:</b> اطلاعات شجره‌نامه هر خاندان کاملاً محرمانه است و صرفاً پس از ورود به حساب کاربری نمایش داده می‌شود.</p>
+          </div>
+          <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
+            <button type="button" onClick={() => openAuth('signin')} className="h-12 px-6 rounded-2xl bg-emerald-800 hover:bg-emerald-700 text-ivory-50 font-bold flex items-center justify-center gap-2 shadow-lg">
+              <LogIn className="w-5 h-5" /> ورود به حساب کاربری
+            </button>
+            <button type="button" onClick={() => openAuth('signup')} className="h-12 px-6 rounded-2xl border-2 border-gold-500 text-gold-700 dark:text-gold-300 hover:bg-gold-500/10 font-bold flex items-center justify-center gap-2">
+              <UserPlus className="w-5 h-5" /> ساخت حساب جدید
+            </button>
+          </div>
+        </section>
+
+        <section className="max-w-5xl mx-auto px-4 pb-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {features.map(({ icon: Icon, title, text }) => (
+              <div key={title} className="rounded-2xl bg-white dark:bg-stone-900 border border-ivory-200 dark:border-stone-800 p-5 shadow-sm">
+                <div className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-gold-300 flex items-center justify-center mb-3">
+                  <Icon className="w-5 h-5" />
+                </div>
+                <h3 className="font-extrabold text-emerald-900 dark:text-ivory-50 mb-1">{title}</h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">{text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="max-w-5xl mx-auto px-4 pb-10">
+          <h2 className="text-2xl font-extrabold text-center text-emerald-900 dark:text-gold-300 mb-6">چگونه کار می‌کند؟</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {steps.map((st, i) => (
+              <div key={st} className="rounded-2xl bg-white dark:bg-stone-900 border border-ivory-200 dark:border-stone-800 p-5 flex items-center gap-3">
+                <span className="w-10 h-10 rounded-full bg-gold-500 text-emerald-950 font-extrabold flex items-center justify-center shrink-0">{toPersianDigits(String(i + 1))}</span>
+                <span className="font-bold text-sm leading-relaxed">{st}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <footer className="bg-emerald-950 text-ivory-50 px-4 py-8 text-center">
+          <p className="font-bold mb-4">میراث خانوادگی خود را همین امروز ثبت کنید</p>
+          <button type="button" onClick={() => openAuth('signin')} className="h-11 px-6 rounded-2xl bg-gold-500 hover:bg-gold-400 text-emerald-950 font-bold inline-flex items-center gap-2">
+            <Sparkles className="w-4 h-4" /> شروع کنید
+          </button>
+          <div className="mt-5">
+            <span className="text-xs font-bold px-3 py-1 rounded-full border border-gold-400/40 text-gold-300">نسخه ۸.۳</span>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
   return (
     <div
       dir="rtl"
@@ -238,6 +375,13 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
       </button>
 
       <div className="relative z-10 w-full max-w-md space-y-4">
+        <button
+          type="button"
+          onClick={backToLanding}
+          className="flex items-center gap-1.5 text-sm font-bold text-gold-300 hover:text-gold-200"
+        >
+          <ArrowRight className="w-4 h-4" /> بازگشت به صفحه توضیحات
+        </button>
         {/* Pending narrator invitation banner */}
         {hasPendingInvite && (
           <div className="rounded-2xl border border-gold-400/50 bg-gold-500/15 backdrop-blur-md px-4 py-3 text-ivory-50 flex items-start gap-3 shadow-lg">
