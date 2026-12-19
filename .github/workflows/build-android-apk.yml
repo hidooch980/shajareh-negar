@@ -42,10 +42,10 @@ jobs:
           node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Set Android versionCode (8) and versionName (7.1.0)
+      - name: Set Android versionCode (10) and versionName (8.1.0)
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 9/' android/app/build.gradle
-          sed -i -E 's/versionName "8.0.0"]+"/versionName "8.0.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 10/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "8.1.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Build Unsigned Release APK
@@ -88,10 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v8.0-android"
+          TAG="v8.1-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۰ — قفل پین‌کد، کتاب الکترونیکی EPUB، پشتیبان AES-256 و رفع کامل باگ‌ها (APK امضاشده)"               --notes "نسخه ۸.۰.۰ امضاشده رسمی شجره‌نگار: قفل پین‌کد سریع (PBKDF2-SHA256) و قفل خودکار صفحه، خروجی کتاب الکترونیکی استاندارد فارسی EPUB 3، پشتیبان‌گیری رمزنگاری‌شده AES-256-GCM (.shajareh.enc)، رفع کامل باگ افزودن اعضا روی اندروید (حفظ فیلدها هنگام همگام‌سازی و دکمه ثبت چسبان پایین صفحه) و محافظ ErrorBoundary. فایل shajareh-negar-android.apk را دانلود و مستقیم روی نسخه قبلی نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۱ — انتخاب اعضای موجود با جستجوی ۳ حرفی (APK امضاشده)"               --notes "نسخه ۸.۱.۰ امضاشده: انتخاب پدر، مادر، همسر، نسبت‌یاب و برچسب عکس‌ها با جستجوی هوشمند فارسی؛ با تایپ ۳ حرف، اعضای مطابق همراه نام پدر و سال تولد نمایش داده می‌شوند. فایل shajareh-negar-android.apk را مستقیم روی نسخه قبلی نصب کنید."
           fi

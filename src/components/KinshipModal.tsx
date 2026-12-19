@@ -3,6 +3,7 @@ import { ArrowLeftRight, GitBranch, Sparkles, X } from 'lucide-react';
 import { Person } from '../types/family';
 import { calculateKinship } from '../utils/kinship';
 import { persianCompare } from '../utils/persian';
+import { PersonSearchSelect } from './PersonSearchSelect';
 
 interface KinshipModalProps {
   isOpen: boolean;
@@ -86,17 +87,7 @@ export const KinshipModal: React.FC<KinshipModalProps> = ({
                   <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1">
                     نفر اول (از دید این شخص):
                   </label>
-                  <select
-                    value={personAId}
-                    onChange={(e) => setPersonAId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm"
-                  >
-                    {sorted.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.fullName}
-                      </option>
-                    ))}
-                  </select>
+                  <PersonSearchSelect mode="single" value={personAId} onChange={setPersonAId} candidates={sorted} allPeople={people} placeholder="حداقل ۳ حرف از نام را بنویسید..." />
                 </div>
 
                 <div className="flex justify-center">
@@ -118,17 +109,7 @@ export const KinshipModal: React.FC<KinshipModalProps> = ({
                   <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1">
                     نفر دوم (چه نسبتی با نفر اول دارد؟):
                   </label>
-                  <select
-                    value={personBId}
-                    onChange={(e) => setPersonBId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm"
-                  >
-                    {sorted.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.fullName}
-                      </option>
-                    ))}
-                  </select>
+                  <PersonSearchSelect mode="single" value={personBId} onChange={setPersonBId} candidates={sorted} allPeople={people} placeholder="حداقل ۳ حرف از نام را بنویسید..." />
                 </div>
               </div>
 

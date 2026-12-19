@@ -4,6 +4,7 @@ const EMPTY_IDS: string[] = [];
 import { Camera, Heart, Trash2, Upload, Users, X } from 'lucide-react';
 import { Gender, Person, VoiceMemory } from '../types/family';
 import { VoiceMemoryPanel } from './VoiceMemoryPanel';
+import { PersonSearchSelect } from './PersonSearchSelect';
 import { compressImageFile } from '../utils/imageCompress';
 import { getInitials, persianCompare } from '../utils/persian';
 import { getEligibleParents } from '../utils/treeOps';
@@ -180,12 +181,6 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : 'خطا در بارگذاری تصویر');
     }
-  };
-
-  const toggleSpouse = (id: string) => {
-    setSpouseIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -409,36 +404,32 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
                     پدر (از اعضای موجود)
                   </label>
-                  <select
+                  <PersonSearchSelect
+                    mode="single"
                     value={fatherId}
-                    onChange={(e) => setFatherId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs sm:text-sm"
-                  >
-                    <option value="">نامشخص / بدون پدر</option>
-                    {fathers.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.fullName}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setFatherId}
+                    candidates={fathers}
+                    allPeople={people}
+                    disabled={isNarratorOnly}
+                    emptyLabel="نامشخص / بدون پدر"
+                    placeholder="حداقل ۳ حرف از نام پدر را بنویسید..."
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
                     مادر (از اعضای موجود)
                   </label>
-                  <select
+                  <PersonSearchSelect
+                    mode="single"
                     value={motherId}
-                    onChange={(e) => setMotherId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs sm:text-sm"
-                  >
-                    <option value="">نامشخص / بدون مادر</option>
-                    {mothers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setMotherId}
+                    candidates={mothers}
+                    allPeople={people}
+                    disabled={isNarratorOnly}
+                    emptyLabel="نامشخص / بدون مادر"
+                    placeholder="حداقل ۳ حرف از نام مادر را بنویسید..."
+                  />
                 </div>
               </div>
 
@@ -448,25 +439,15 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                     <Heart className="w-3.5 h-3.5 text-rose-500" />
                     همسر (از اعضای موجود — قابل انتخاب چندگانه)
                   </label>
-                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-xl bg-white dark:bg-stone-950 border border-ivory-200 dark:border-stone-800">
-                    {eligibleSpouses.map((s) => {
-                      const active = spouseIds.includes(s.id);
-                      return (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => toggleSpouse(s.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                            active
-                              ? 'bg-rose-700 text-white border-rose-700'
-                              : 'bg-ivory-50 dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
-                          }`}
-                        >
-                          {s.fullName}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <PersonSearchSelect
+                    mode="multiple"
+                    value={spouseIds}
+                    onChange={setSpouseIds}
+                    candidates={eligibleSpouses}
+                    allPeople={people}
+                    disabled={isNarratorOnly}
+                    placeholder="حداقل ۳ حرف از نام همسر را بنویسید..."
+                  />
                 </div>
               )}
             </div>

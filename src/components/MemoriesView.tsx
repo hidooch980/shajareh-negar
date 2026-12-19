@@ -14,6 +14,7 @@ import { GalleryItem, Person } from '../types/family';
 import { buildTimeline, TimelineEventType } from '../utils/timeline';
 import { compressImageFile } from '../utils/imageCompress';
 import { persianCompare, toPersianDigits } from '../utils/persian';
+import { PersonSearchSelect } from './PersonSearchSelect';
 
 interface MemoriesViewProps {
   people: Person[];
@@ -71,12 +72,6 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'خطا در بارگذاری تصویر');
     }
-  };
-
-  const toggleTag = (id: string) => {
-    setTaggedMemberIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
   };
 
   const handleSavePhoto = (e: React.FormEvent) => {
@@ -329,25 +324,14 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
                   <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
                     اعضای حاضر در این عکس (اختیاری):
                   </label>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-ivory-50 dark:bg-stone-950 border border-ivory-200 dark:border-stone-800">
-                    {sortedPeople.map((p) => {
-                      const active = taggedMemberIds.includes(p.id);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => toggleTag(p.id)}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                            active
-                              ? 'bg-emerald-800 text-white border-emerald-800'
-                              : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
-                          }`}
-                        >
-                          {p.fullName}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <PersonSearchSelect
+                    mode="multiple"
+                    value={taggedMemberIds}
+                    onChange={setTaggedMemberIds}
+                    candidates={sortedPeople}
+                    allPeople={people}
+                    placeholder="حداقل ۳ حرف از نام عضو را بنویسید..."
+                  />
                 </div>
               )}
 
