@@ -42,10 +42,10 @@ jobs:
           node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Set Android versionCode (10) and versionName (8.2.0)
+      - name: Set Android versionCode (12) and versionName (8.3.0)
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 11/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "8.2.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 12/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "8.3.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Build Unsigned Release APK
@@ -88,10 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v8.2-android"
+          TAG="v8.3-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۱ — انتخاب اعضای موجود با جستجوی ۳ حرفی (APK امضاشده)"               --notes "نسخه ۸.۱.۰ امضاشده: انتخاب پدر، مادر، همسر، نسبت‌یاب و برچسب عکس‌ها با جستجوی هوشمند فارسی؛ با تایپ ۳ حرف، اعضای مطابق همراه نام پدر و سال تولد نمایش داده می‌شوند. فایل shajareh-negar-android.apk را مستقیم روی نسخه قبلی نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۳ — صفحه معرفی پیش از ورود و انتخاب فرزندان (APK امضاشده)"               --notes "نسخه ۸.۳.۰ امضاشده: نمایش صفحه معرفی شجره‌نگار پیش از ورود (اطلاعات فقط پس از ورود نمایش داده می‌شود)، و انتخاب فرزندان از اعضای موجود با جستجوی ۳ حرفی. فایل shajareh-negar-android.apk را مستقیم روی نسخه قبلی نصب کنید."
           fi
