@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -14,6 +15,7 @@ import { BookSettings, CoverTheme, GalleryItem, PageSize, Person } from '../type
 import { compileBook } from '../utils/bookEngine';
 import { computeTreeLayout } from '../utils/layoutEngine';
 import { downloadSvgFile, downloadTreePng, generateTreeSvgString } from '../utils/svgExport';
+import { downloadProjectEpub } from '../utils/epubExport';
 import { toPersianDigits } from '../utils/persian';
 import { BookPages } from './BookPages';
 
@@ -78,6 +80,8 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   const [mobileSection, setMobileSection] = useState<'preview' | 'settings'>('preview');
   const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
   const [activePageIndex, setActivePageIndex] = useState(0);
+  const [epubExporting, setEpubExporting] = useState(false);
+  const [epubNotice, setEpubNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Measure preview container width so pages fit Android screens with zero horizontal overflow
   useEffect(() => {
@@ -106,6 +110,26 @@ export const BookStudio: React.FC<BookStudioProps> = ({
 
   const handlePrintPdf = () => {
     window.print();
+  };
+
+  const handleDownloadEpub = async () => {
+    if (epubExporting) return;
+    setEpubExporting(true);
+    setEpubNotice(null);
+    try {
+      const filename = await downloadProjectEpub(people, settings, gallery);
+      setEpubNotice({
+        type: 'ok',
+        text: `کتاب الکترونیکی EPUB (${filename}) با موفقیت ساخته و دانلود شد.`,
+      });
+    } catch (err) {
+      setEpubNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'خطا در ساخت فایل کتاب الکترونیکی EPUB.',
+      });
+    } finally {
+      setEpubExporting(false);
+    }
   };
 
   const handleDownloadSvg = () => {
@@ -154,11 +178,21 @@ export const BookStudio: React.FC<BookStudioProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={handlePrintPdf}
             className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-600 text-emerald-950 text-xs sm:text-sm font-extrabold shadow-sm transition-colors"
           >
             <Printer className="w-4 h-4" />
             چاپ / ذخیره PDF
+          </button>
+          <button
+            type="button"
+            disabled={epubExporting}
+            onClick={() => void handleDownloadEpub()}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold border border-gold-400/40 shadow-sm transition-colors"
+          >
+            <BookDown className="w-4 h-4 text-gold-300" />
+            {epubExporting ? 'در حال ساخت EPUB...' : 'دانلود کتاب الکترونیکی (EPUB)'}
           </button>
           <button
             onClick={handleDownloadPng}
@@ -176,6 +210,18 @@ export const BookStudio: React.FC<BookStudioProps> = ({
           </button>
         </div>
       </div>
+
+      {epubNotice && (
+        <div
+          className={`no-print mb-4 px-4 py-2.5 rounded-2xl text-xs font-bold border ${
+            epubNotice.type === 'ok'
+              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+          }`}
+        >
+          {epubNotice.text}
+        </div>
+      )}
 
       {/* Android/Mobile switcher between Preview and Settings */}
       <div className="no-print lg:hidden grid grid-cols-2 gap-1.5 p-1 mb-4 rounded-2xl bg-ivory-200/80 dark:bg-stone-900 border border-ivory-300 dark:border-stone-800">

@@ -89,7 +89,7 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
 
   return (
     <div className="no-print fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-2xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-ivory-200 dark:border-stone-800 bg-ivory-50/70 dark:bg-stone-950/60">
           <div className="flex items-center gap-2.5 min-w-0">

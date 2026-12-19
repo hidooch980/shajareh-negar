@@ -44,8 +44,8 @@ jobs:
 
       - name: Set Android versionCode (8) and versionName (7.1.0)
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 8/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "7.1.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 9/' android/app/build.gradle
+          sed -i -E 's/versionName "8.0.0"]+"/versionName "8.0.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Build Unsigned Release APK
@@ -88,10 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v7.1-android"
+          TAG="v8.0-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۷.۱ — صفحه لایه ورود امن، جداسازی کش کاربری و قفل فوری (APK امضاشده)"               --notes "نسخه ۷.۱.۰ امضاشده رسمی شجره‌نگار با لایه امنیتی جدید: صفحه ورود تمام‌صفحه اجباری پیش از بارگذاری هرگونه اطلاعات شجره‌نامه، جداسازی کامل حافظه محلی برای هر کاربر، پاک‌سازی خودکار کش دستگاه هنگام خروج از حساب، دکمه قفل فوری در هدر، و امکان نصب مستقیم روی نسخه ۷.۰.۰ بدون نیاز به حذف نسخه قبلی. فایل shajareh-negar-android.apk را دانلود و نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۰ — قفل پین‌کد، کتاب الکترونیکی EPUB، پشتیبان AES-256 و رفع کامل باگ‌ها (APK امضاشده)"               --notes "نسخه ۸.۰.۰ امضاشده رسمی شجره‌نگار: قفل پین‌کد سریع (PBKDF2-SHA256) و قفل خودکار صفحه، خروجی کتاب الکترونیکی استاندارد فارسی EPUB 3، پشتیبان‌گیری رمزنگاری‌شده AES-256-GCM (.shajareh.enc)، رفع کامل باگ افزودن اعضا روی اندروید (حفظ فیلدها هنگام همگام‌سازی و دکمه ثبت چسبان پایین صفحه) و محافظ ErrorBoundary. فایل shajareh-negar-android.apk را دانلود و مستقیم روی نسخه قبلی نصب کنید."
           fi

@@ -1,6 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  FileLock2,
+  KeyRound,
+  Lock,
   Cloud,
   Download,
   FilePlus2,
@@ -18,6 +21,8 @@ import { FamilyProject, Person, ProjectCollaborator } from '../types/family';
 import { ROLE_META } from '../utils/permissions';
 import { CsvImportPanel } from './CsvImportPanel';
 import { AppUpdateCard } from './UpdateBanner';
+import { PinSettingsCard } from './PinSettingsCard';
+import { decryptProjectBackup, encryptProjectBackup } from '../utils/encryptedBackup';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
 import { CloudSyncStatus } from '../utils/cloudSync';
@@ -31,7 +36,9 @@ interface ProjectsManagerProps {
   onImportProject: (project: FamilyProject) => void;
   onDeleteProject: (id: string) => void;
   onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
+  userId?: string | null;
   userEmail: string | null;
+  onPinConfigChange?: () => void;
   syncStatus: CloudSyncStatus;
   lastSyncedAt: string | null;
   onOpenAuth: () => void;
@@ -52,7 +59,9 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   onImportProject,
   onDeleteProject,
   onCsvImportPeople,
+  userId = null,
   userEmail,
+  onPinConfigChange,
   syncStatus,
   lastSyncedAt,
   onOpenAuth,
@@ -69,6 +78,12 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
     null
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const encFileInputRef = useRef<HTMLInputElement>(null);
+  const [encExportPass, setEncExportPass] = useState('');
+  const [encExportConfirm, setEncExportConfirm] = useState('');
+  const [encImportPass, setEncImportPass] = useState('');
+  const [encPendingFile, setEncPendingFile] = useState<{ name: string; content: string } | null>(null);
+  const [encWorking, setEncWorking] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
 
@@ -117,6 +132,92 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
     }
   };
 
+
+  const handleExportEncrypted = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject) return;
+    if (encExportPass.length < 6) {
+      setStatusMessage({ type: 'err', text: 'رمز فایل پشتیبان رمزنگاری‌شده باید حداقل ۶ کاراکتر باشد.' });
+      return;
+    }
+    if (encExportPass !== encExportConfirm) {
+      setStatusMessage({ type: 'err', text: 'رمز عبور و تکرار آن یکسان نیستند.' });
+      return;
+    }
+    setEncWorking(true);
+    try {
+      const encryptedJson = await encryptProjectBackup(activeProject, encExportPass);
+      const blob = new Blob([encryptedJson], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `shajareh-negar-${activeProject.id}.shajareh.enc`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setEncExportPass('');
+      setEncExportConfirm('');
+      setStatusMessage({
+        type: 'ok',
+        text: 'فایل پشتیبان رمزنگاری‌شده AES-256 (.shajareh.enc) با موفقیت ساخته و دانلود شد.',
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'خطا در رمزنگاری فایل پشتیبان.',
+      });
+    } finally {
+      setEncWorking(false);
+    }
+  };
+
+  const handleSelectEncryptedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const content = await file.text();
+      setEncPendingFile({ name: file.name, content });
+      setStatusMessage({
+        type: 'ok',
+        text: `فایل «${file.name}» انتخاب شد. اکنون رمز عبور پشتیبان را وارد کرده و دکمه بازیابی را بزنید.`,
+      });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'خطا در خواندن فایل رمزنگاری‌شده.' });
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleRestoreEncrypted = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!encPendingFile) {
+      setStatusMessage({ type: 'err', text: 'ابتدا فایل پشتیبان (.shajareh.enc) را انتخاب کنید.' });
+      return;
+    }
+    if (!encImportPass) {
+      setStatusMessage({ type: 'err', text: 'لطفاً رمز عبور فایل پشتیبان را وارد کنید.' });
+      return;
+    }
+    setEncWorking(true);
+    try {
+      const { project, error } = await decryptProjectBackup(encPendingFile.content, encImportPass);
+      if (error || !project) {
+        setStatusMessage({ type: 'err', text: error || 'رمز عبور نادرست است یا فایل خراب است.' });
+        return;
+      }
+      onImportProject(project);
+      setEncPendingFile(null);
+      setEncImportPass('');
+      setStatusMessage({
+        type: 'ok',
+        text: `پروژه رمزنگاری‌شده «${project.name}» با ${toPersianDigits(project.people.length)} عضو با موفقیت رمزگشایی و بازیابی شد.`,
+      });
+    } finally {
+      setEncWorking(false);
+    }
+  };
+
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10 space-y-6">
       <div>
@@ -161,6 +262,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {userEmail && (
             <button
+              type="button"
               onClick={() => void onSyncNow()}
               disabled={syncStatus === 'syncing'}
               className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-60 text-white text-xs font-bold transition-colors"
@@ -171,6 +273,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
           )}
           {onOpenActivityLog && (
             <button
+              type="button"
               onClick={() => onOpenActivityLog(activeProject?.id)}
               className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors"
             >
@@ -179,6 +282,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
             </button>
           )}
           <button
+            type="button"
             onClick={onOpenAuth}
             className="px-4 py-2.5 rounded-xl bg-gold-500 hover:bg-gold-400 text-emerald-950 text-xs font-extrabold transition-colors shadow-sm"
           >
@@ -239,6 +343,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
           </p>
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={handleExportJson}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-800/20"
             >
@@ -246,6 +351,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
               دانلود پشتیبان JSON
             </button>
             <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-ivory-100 dark:bg-stone-800 text-stone-800 dark:text-stone-100 text-xs font-bold border border-ivory-300 dark:border-stone-700"
             >
@@ -260,6 +366,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
               className="hidden"
             />
             <button
+              type="button"
               onClick={() => {
                 onLoadSample();
                 setStatusMessage({ type: 'ok', text: 'شجره‌نامه نمونه خاندان سپهری بارگذاری شد.' });
@@ -391,6 +498,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   {!isActive && (
                     <button
+                      type="button"
                       onClick={() => onSelectProject(proj.id)}
                       className="px-3 py-1.5 rounded-xl bg-emerald-800 text-white text-xs font-bold"
                     >
@@ -399,6 +507,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                   )}
                   {isOwner && onOpenCollaborators && (
                     <button
+                      type="button"
                       onClick={() => onOpenCollaborators(proj.id)}
                       title="دعوت راوی‌ها و سطح دسترسی"
                       className="p-2 rounded-xl text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
@@ -408,6 +517,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                   )}
                   {isOwner && projects.length > 1 && (
                     <button
+                      type="button"
                       onClick={() => onDeleteProject(proj.id)}
                       title="حذف پروژه"
                       className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
@@ -421,6 +531,102 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
           })}
         </div>
       </div>
+
+      {/* AES-256-GCM Encrypted Backup & Restore */}
+      <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-emerald-300/70 dark:border-emerald-900/70 shadow-xs space-y-4">
+        <div className="flex items-start gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <FileLock2 className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-stone-100">
+              پشتیبان‌گیری رمزنگاری‌شده (AES-256)
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+              خروجی و بازیابی کاملاً آفلاین با رمزنگاری استاندارد PBKDF2-SHA256 (۲۵۰ هزار دور) و AES-256-GCM در فرمت <span className="font-mono dir-ltr">.shajareh.enc</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Export encrypted */}
+          <form onSubmit={handleExportEncrypted} className="p-4 rounded-2xl bg-ivory-50 dark:bg-stone-950/60 border border-ivory-300 dark:border-stone-800 space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+              <Lock className="w-3.5 h-3.5" />
+              خروجی رمزنگاری‌شده از پروژه فعال
+            </div>
+            <input
+              type="password"
+              value={encExportPass}
+              onChange={(e) => setEncExportPass(e.target.value)}
+              placeholder="رمز شخصی فایل پشتیبان (حداقل ۶ کاراکتر)"
+              className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+            />
+            <input
+              type="password"
+              value={encExportConfirm}
+              onChange={(e) => setEncExportConfirm(e.target.value)}
+              placeholder="تکرار رمز فایل پشتیبان"
+              className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={encWorking || !activeProject}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {encWorking ? 'در حال رمزنگاری...' : 'دانلود پشتیبان AES-256 (.shajareh.enc)'}
+            </button>
+          </form>
+
+          {/* Import encrypted */}
+          <form onSubmit={handleRestoreEncrypted} className="p-4 rounded-2xl bg-ivory-50 dark:bg-stone-950/60 border border-ivory-300 dark:border-stone-800 space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-gold-700 dark:text-gold-400">
+              <KeyRound className="w-3.5 h-3.5" />
+              بازیابی از فایل رمزنگاری‌شده (.shajareh.enc)
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => encFileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-700 text-xs font-bold text-stone-700 dark:text-stone-200 hover:bg-ivory-100 dark:hover:bg-stone-800 shrink-0"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                انتخاب فایل .enc
+              </button>
+              <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                {encPendingFile ? encPendingFile.name : 'فایلی انتخاب نشده'}
+              </span>
+              <input
+                ref={encFileInputRef}
+                type="file"
+                accept=".enc,.json,application/json"
+                onChange={handleSelectEncryptedFile}
+                className="hidden"
+              />
+            </div>
+            <input
+              type="password"
+              value={encImportPass}
+              onChange={(e) => setEncImportPass(e.target.value)}
+              placeholder="رمز عبور فایل پشتیبان"
+              className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
+            />
+            <button
+              type="submit"
+              disabled={encWorking || !encPendingFile}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gold-500 hover:bg-gold-600 disabled:opacity-50 text-emerald-950 text-xs font-extrabold transition-colors"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              {encWorking ? 'در حال رمزگشایی...' : 'رمزگشایی و بازیابی پروژه'}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {/* Quick PIN & Idle Auto-Lock Settings */}
+      <PinSettingsCard userId={userId} onPinConfigChange={onPinConfigChange} />
+
       <AppUpdateCard />
     </div>
   );

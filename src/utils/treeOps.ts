@@ -18,6 +18,10 @@ export function createBlankPerson(partial: Partial<Person> & { fullName: string;
     occupation: partial.occupation?.trim() || undefined,
     photo: partial.photo,
     biography: partial.biography?.trim() || undefined,
+    voiceMemories:
+      partial.voiceMemories && partial.voiceMemories.length > 0
+        ? partial.voiceMemories
+        : undefined,
     parentIds: partial.parentIds ? [...new Set(partial.parentIds)] : [],
     spouseIds: partial.spouseIds ? [...new Set(partial.spouseIds)] : [],
   };

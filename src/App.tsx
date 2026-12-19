@@ -53,6 +53,8 @@ import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
 import { AuthModal } from './components/AuthModal';
 import { AuthGateScreen } from './components/AuthGateScreen';
+import { PinLockScreen } from './components/PinLockScreen';
+import { getIdleTimeoutMinutes, hasUserPin } from './utils/pinLock';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
 import { ActivityLogModal } from './components/ActivityLogModal';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -80,6 +82,9 @@ export const App: React.FC = () => {
   // Strict authentication-first state: NO family data loaded until signed in
   const [authChecking, setAuthChecking] = useState(true);
   const [isLocking, setIsLocking] = useState(false);
+  const [isPinLocked, setIsPinLocked] = useState(false);
+  const [pinConfigVersion, setPinConfigVersion] = useState(0);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [projects, setProjects] = useState<FamilyProject[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<AppTab>('tree');
@@ -151,9 +156,47 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (user && projects.length > 0) {
-      saveProjectsToStorage(user.id, projects);
+      const res = saveProjectsToStorage(user.id, projects);
+      if (!res.ok && res.quotaExceeded) {
+        setStorageWarning(
+          'حافظه محلی مرورگر پر شده است. تغییرات شما همچنان در فضای ابری ذخیره می‌شود؛ برای آزادسازی حافظه می‌توانید از تصاویر کم‌حجم‌تر استفاده کنید.'
+        );
+      } else if (res.ok && storageWarning) {
+        setStorageWarning(null);
+      }
     }
-  }, [projects, user]);
+  }, [projects, user, storageWarning]);
+
+  // Configurable idle auto-lock when user has a PIN configured
+  useEffect(() => {
+    if (!user || isPinLocked) return;
+    if (!hasUserPin(user.id)) return;
+    const timeoutMinutes = getIdleTimeoutMinutes(user.id);
+    if (timeoutMinutes <= 0) return;
+
+    const timeoutMs = timeoutMinutes * 60 * 1000;
+    let timer = window.setTimeout(() => {
+      setIsPinLocked(true);
+    }, timeoutMs);
+
+    const resetTimer = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        setIsPinLocked(true);
+      }, timeoutMs);
+    };
+
+    const events: (keyof WindowEventMap)[] = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+    for (const evt of events) {
+      window.addEventListener(evt, resetTimer, { passive: true });
+    }
+    return () => {
+      window.clearTimeout(timer);
+      for (const evt of events) {
+        window.removeEventListener(evt, resetTimer);
+      }
+    };
+  }, [user, isPinLocked, pinConfigVersion]);
 
   useEffect(() => {
     if (user && activeProject?.id) {
@@ -332,7 +375,7 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const handleQuickLock = useCallback(async () => {
+  const handleFullSignOutAndLock = useCallback(async () => {
     if (isLocking) return;
     setIsLocking(true);
     const activeUserId = currentUserIdRef.current ?? user?.id ?? null;
@@ -345,16 +388,26 @@ export const App: React.FC = () => {
         ]);
       }
       currentUserIdRef.current = null;
+      setIsPinLocked(false);
       wipeSessionData(activeUserId);
       await supabase.auth.signOut();
     } catch {
       // Even if signOut network call fails, local cache & memory are already wiped
       currentUserIdRef.current = null;
+      setIsPinLocked(false);
       wipeSessionData(activeUserId);
     } finally {
       setIsLocking(false);
     }
   }, [isLocking, user?.id, wipeSessionData]);
+
+  const handleQuickLock = useCallback(async () => {
+    if (user && hasUserPin(user.id)) {
+      setIsPinLocked(true);
+      return;
+    }
+    await handleFullSignOutAndLock();
+  }, [user, handleFullSignOutAndLock]);
 
   // Listen to Supabase Auth session & recovery events
   useEffect(() => {
@@ -626,6 +679,10 @@ export const App: React.FC = () => {
       (proj) => ({
         ...proj,
         people: deletePerson(proj.people, person.id),
+        gallery: proj.gallery.map((g) => ({
+          ...g,
+          taggedMemberIds: g.taggedMemberIds.filter((id) => id !== person.id),
+        })),
       }),
       { actionType: 'member_deleted', detail: person.fullName }
     );
@@ -893,6 +950,18 @@ export const App: React.FC = () => {
     );
   }
 
+  // 2.5. Quick PIN Lock Screen — zero family data in DOM while locked
+  if (isPinLocked) {
+    return (
+      <PinLockScreen
+        userId={user.id}
+        userEmail={user.email ?? null}
+        onUnlock={() => setIsPinLocked(false)}
+        onForgotPinSignOut={handleFullSignOutAndLock}
+      />
+    );
+  }
+
   // 3. Authenticated initial cloud sync screen (fresh device with empty local cache)
   if (!activeProject) {
     return (
@@ -941,6 +1010,22 @@ export const App: React.FC = () => {
         accessRole={activeProject.accessRole ?? 'owner'}
         pendingInviteCount={pendingInvites.length}
       />
+
+      {storageWarning && (
+        <div className="no-print max-w-5xl mx-auto px-3 sm:px-6 pt-3">
+          <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center justify-between gap-2">
+            <span>{storageWarning}</span>
+            <button
+              type="button"
+              onClick={() => setStorageWarning(null)}
+              className="p-1 rounded-lg hover:bg-amber-200/50 dark:hover:bg-amber-900/50 shrink-0"
+              aria-label="بستن"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Pending invite banner for guests arriving via ?invite= link */}
       {pendingInviteToken && !user && (
@@ -1093,7 +1178,9 @@ export const App: React.FC = () => {
               if (!activePermissions.canImportCsv) return;
               mutateActiveProject((proj) => ({ ...proj, people: mergedPeople }));
             }}
+            userId={user?.id ?? null}
             userEmail={user?.email ?? null}
+            onPinConfigChange={() => setPinConfigVersion((v) => v + 1)}
             syncStatus={syncStatus}
             lastSyncedAt={lastSyncedAt}
             onOpenAuth={() => {
@@ -1167,7 +1254,8 @@ export const App: React.FC = () => {
         onSyncNow={async () => {
           if (user) await performCloudSync(user.id, user.email);
         }}
-        onSignOut={handleQuickLock}
+        onSignOut={handleFullSignOutAndLock}
+        onPinConfigChange={() => setPinConfigVersion((v) => v + 1)}
       />
 
       <ActivityLogModal

@@ -226,6 +226,7 @@ export const CollaboratorsModal: React.FC<CollaboratorsModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-xl flex items-center justify-center text-stone-500 hover:bg-ivory-200 dark:hover:bg-stone-800"
           >
@@ -248,6 +249,7 @@ export const CollaboratorsModal: React.FC<CollaboratorsModalProps> = ({
                 ابری همگام‌سازی شود.
               </p>
               <button
+                type="button"
                 onClick={() => {
                   onClose();
                   onOpenAuth();

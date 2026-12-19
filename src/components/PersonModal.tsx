@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+const EMPTY_IDS: string[] = [];
 import { Camera, Heart, Trash2, Upload, Users, X } from 'lucide-react';
 import { Gender, Person, VoiceMemory } from '../types/family';
 import { VoiceMemoryPanel } from './VoiceMemoryPanel';
@@ -54,7 +56,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   defaultGender = 'male',
   defaultFatherId = '',
   defaultMotherId = '',
-  defaultSpouseIds = [],
+  defaultSpouseIds = EMPTY_IDS,
   onClose,
   onSubmit,
   onDelete,
@@ -80,6 +82,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [motherId, setMotherId] = useState('');
   const [spouseIds, setSpouseIds] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState('');
+  const [nameError, setNameError] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const prevOpenRef = useRef(false);
+  const prevSessionKeyRef = useRef('');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const editingId = mode === 'edit' ? initialPerson?.id : undefined;
@@ -100,10 +106,28 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     [people, editingId]
   );
 
+  const sessionKey = `${mode}:${editingId ?? 'new'}:${title}:${defaultFatherId}:${defaultMotherId}`;
+
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      prevOpenRef.current = false;
+      prevSessionKeyRef.current = '';
+      return;
+    }
+
+    const justOpened = !prevOpenRef.current;
+    const sessionChanged = prevSessionKeyRef.current !== sessionKey;
+    if (!justOpened && !sessionChanged) {
+      // Never wipe user-typed fields when parent re-renders (e.g. background cloud sync)
+      return;
+    }
+
+    prevOpenRef.current = true;
+    prevSessionKeyRef.current = sessionKey;
     setConfirmDelete(false);
     setPhotoError('');
+    setNameError('');
+
     if (mode === 'edit' && initialPerson) {
       setFullName(initialPerson.fullName);
       setNickname(initialPerson.nickname ?? '');
@@ -139,9 +163,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setVoiceMemories([]);
       setFatherId(defaultFatherId);
       setMotherId(defaultMotherId);
-      setSpouseIds(defaultSpouseIds);
+      setSpouseIds([...defaultSpouseIds]);
     }
-  }, [isOpen, mode, initialPerson, defaultGender, defaultFatherId, defaultMotherId, defaultSpouseIds, people]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, sessionKey]);
 
   if (!isOpen) return null;
 
@@ -165,7 +190,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim()) return;
+    if (!fullName.trim()) {
+      setNameError('لطفاً نام و نام خانوادگی عضو را وارد کنید.');
+      nameInputRef.current?.focus();
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    setNameError('');
     onSubmit({
       fullName: fullName.trim(),
       nickname: nickname.trim(),
@@ -187,7 +218,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
-      <div className="w-full sm:max-w-xl max-h-[92vh] bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-ivory-300 dark:border-stone-800 flex flex-col overflow-hidden">
+      <div className="w-full sm:max-w-xl max-h-[92dvh] bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-ivory-300 dark:border-stone-800 flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 border-b border-ivory-300 dark:border-stone-800 flex items-center justify-between bg-white dark:bg-stone-950">
           <div>
@@ -199,6 +230,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             )}
           </div>
           <button
+            type="button"
+            aria-label="بستن"
             onClick={onClose}
             className="p-2 rounded-xl hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-500"
           >
@@ -207,7 +240,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+        <form id="person-modal-form" onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {isNarratorOnly && (
             <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold leading-relaxed">
               حالت راوی خاطرات: شما می‌توانید تصویر، زندگی‌نامه و خاطرات این عضو را ویرایش و تکمیل کنید. مشخصات ساختاری و نسبت‌های والدین فقط توسط مدیر یا ویرایشگر قابل تغییر است.
@@ -264,13 +298,26 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                 نام و نام خانوادگی *
               </label>
               <input
+                ref={nameInputRef}
                 type="text"
                 required
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  if (nameError && e.target.value.trim()) setNameError('');
+                }}
                 placeholder="مثلاً: حاج میرزا کریم سپهری"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 ${
+                  nameError
+                    ? 'border-rose-500 focus:ring-rose-500/35'
+                    : 'border-ivory-300 dark:border-stone-700 focus:ring-emerald-700/40'
+                }`}
               />
+              {nameError && (
+                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                  {nameError}
+                </p>
+              )}
             </div>
             <div>
               <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
@@ -525,8 +572,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             />
           )}
 
-          {/* Footer actions */}
-          <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">
+          </div>
+
+          {/* Sticky mobile-safe footer so Submit is always visible & tappable on Android */}
+          <div className="shrink-0 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-white dark:bg-stone-950 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">
             {mode === 'edit' && canEditStructure && onDelete ? (
               confirmDelete ? (
                 <div className="flex items-center gap-2">

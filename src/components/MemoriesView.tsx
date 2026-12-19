@@ -473,9 +473,10 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
               <img
                 src={lightboxItem.imageDataUrl}
                 alt={lightboxItem.title}
-                className="w-full max-h-[65vh] object-contain bg-stone-950"
+                className="w-full max-h-[65dvh] object-contain bg-stone-950"
               />
               <button
+                type="button"
                 onClick={() => setLightboxItem(null)}
                 className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center"
               >

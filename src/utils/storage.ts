@@ -265,12 +265,19 @@ export function loadProjectsFromStorage(
   }
 }
 
-export function saveProjectsToStorage(userId: string, projects: FamilyProject[]): void {
-  if (!userId) return;
+export function saveProjectsToStorage(
+  userId: string,
+  projects: FamilyProject[]
+): { ok: boolean; quotaExceeded?: boolean } {
+  if (!userId) return { ok: false };
   try {
     localStorage.setItem(getUserStorageKey(userId), JSON.stringify(projects));
-  } catch {
-    // Ignore storage quota errors gracefully
+    return { ok: true };
+  } catch (err) {
+    const isQuota =
+      err instanceof DOMException &&
+      (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+    return { ok: false, quotaExceeded: isQuota };
   }
 }
 

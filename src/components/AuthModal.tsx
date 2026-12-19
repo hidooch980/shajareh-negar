@@ -24,6 +24,7 @@ import {
   translateAuthError,
 } from '../utils/cloudSync';
 import { toPersianDigits } from '../utils/persian';
+import { PinSettingsCard } from './PinSettingsCard';
 
 export type AuthModalMode = 'signin' | 'signup' | 'reset' | 'account';
 
@@ -39,6 +40,7 @@ interface AuthModalProps {
   projectCount: number;
   onSyncNow: () => Promise<void>;
   onSignOut?: () => Promise<void>;
+  onPinConfigChange?: () => void;
 }
 
 function formatSyncTime(iso: string | null): string {
@@ -68,6 +70,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   projectCount,
   onSyncNow,
   onSignOut,
+  onPinConfigChange,
 }) => {
   const [mode, setMode] = useState<AuthModalMode>(user ? 'account' : initialMode);
   const [email, setEmail] = useState('');
@@ -326,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto bg-ivory-50 dark:bg-stone-950 border border-ivory-300 dark:border-stone-800 rounded-t-3xl sm:rounded-3xl shadow-2xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-ivory-50 dark:bg-stone-950 border border-ivory-300 dark:border-stone-800 rounded-t-3xl sm:rounded-3xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-ivory-200 dark:border-stone-800 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md">
@@ -344,6 +347,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="بستن"
             className="w-9 h-9 rounded-xl flex items-center justify-center text-stone-500 hover:bg-ivory-200 dark:hover:bg-stone-800 transition-colors"
@@ -508,6 +512,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </form>
                 )}
               </div>
+
+              <PinSettingsCard userId={user.id} onPinConfigChange={onPinConfigChange} />
 
               <button
                 type="button"
