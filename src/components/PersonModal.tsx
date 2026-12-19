@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Camera, Trash2, Upload, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Camera, Heart, Trash2, Upload, Users, X } from 'lucide-react';
 import { Gender, Person } from '../types/family';
 import { compressImageFile } from '../utils/imageCompress';
-import { getInitials } from '../utils/persian';
+import { getInitials, persianCompare } from '../utils/persian';
+import { getEligibleParents } from '../utils/treeOps';
 
 export interface PersonFormValues {
   fullName: string;
@@ -16,6 +17,9 @@ export interface PersonFormValues {
   occupation: string;
   photo?: string;
   biography: string;
+  fatherId: string;
+  motherId: string;
+  spouseIds: string[];
 }
 
 interface PersonModalProps {
@@ -23,8 +27,12 @@ interface PersonModalProps {
   mode: 'create' | 'edit';
   title: string;
   subtitle?: string;
+  people: Person[];
   initialPerson?: Person | null;
   defaultGender?: Gender;
+  defaultFatherId?: string;
+  defaultMotherId?: string;
+  defaultSpouseIds?: string[];
   onClose: () => void;
   onSubmit: (values: PersonFormValues) => void;
   onDelete?: () => void;
@@ -35,8 +43,12 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   mode,
   title,
   subtitle,
+  people,
   initialPerson,
   defaultGender = 'male',
+  defaultFatherId = '',
+  defaultMotherId = '',
+  defaultSpouseIds = [],
   onClose,
   onSubmit,
   onDelete,
@@ -52,8 +64,29 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [occupation, setOccupation] = useState('');
   const [photo, setPhoto] = useState<string | undefined>(undefined);
   const [biography, setBiography] = useState('');
+  const [fatherId, setFatherId] = useState('');
+  const [motherId, setMotherId] = useState('');
+  const [spouseIds, setSpouseIds] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const editingId = mode === 'edit' ? initialPerson?.id : undefined;
+
+  const { fathers, mothers } = useMemo(() => {
+    const res = getEligibleParents(people, editingId);
+    return {
+      fathers: [...res.fathers].sort((a, b) => persianCompare(a.fullName, b.fullName)),
+      mothers: [...res.mothers].sort((a, b) => persianCompare(a.fullName, b.fullName)),
+    };
+  }, [people, editingId]);
+
+  const eligibleSpouses = useMemo(
+    () =>
+      people
+        .filter((p) => p.id !== editingId)
+        .sort((a, b) => persianCompare(a.fullName, b.fullName)),
+    [people, editingId]
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -71,6 +104,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setOccupation(initialPerson.occupation ?? '');
       setPhoto(initialPerson.photo);
       setBiography(initialPerson.biography ?? '');
+
+      const pMap = new Map(people.map((p) => [p.id, p]));
+      const existingFather = initialPerson.parentIds.find((id) => pMap.get(id)?.gender === 'male') ?? '';
+      const existingMother = initialPerson.parentIds.find((id) => pMap.get(id)?.gender === 'female') ?? '';
+      setFatherId(existingFather);
+      setMotherId(existingMother);
+      setSpouseIds(initialPerson.spouseIds.filter((id) => pMap.has(id)));
     } else {
       setFullName('');
       setNickname('');
@@ -83,8 +123,11 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setOccupation('');
       setPhoto(undefined);
       setBiography('');
+      setFatherId(defaultFatherId);
+      setMotherId(defaultMotherId);
+      setSpouseIds(defaultSpouseIds);
     }
-  }, [isOpen, mode, initialPerson, defaultGender]);
+  }, [isOpen, mode, initialPerson, defaultGender, defaultFatherId, defaultMotherId, defaultSpouseIds, people]);
 
   if (!isOpen) return null;
 
@@ -98,6 +141,12 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : 'خطا در بارگذاری تصویر');
     }
+  };
+
+  const toggleSpouse = (id: string) => {
+    setSpouseIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -115,6 +164,9 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       occupation: occupation.trim(),
       photo,
       biography: biography.trim(),
+      fatherId,
+      motherId,
+      spouseIds,
     });
   };
 
@@ -275,6 +327,82 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           </div>
 
+          {/* Family Links: Existing Father, Mother & Spouse */}
+          {people.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-800/20 dark:border-emerald-800/40 space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+                <Users className="w-4 h-4" />
+                پیوندهای خانوادگی (انتخاب از اعضای موجود)
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    پدر (از اعضای موجود)
+                  </label>
+                  <select
+                    value={fatherId}
+                    onChange={(e) => setFatherId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs sm:text-sm"
+                  >
+                    <option value="">نامشخص / بدون پدر</option>
+                    {fathers.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                    مادر (از اعضای موجود)
+                  </label>
+                  <select
+                    value={motherId}
+                    onChange={(e) => setMotherId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs sm:text-sm"
+                  >
+                    <option value="">نامشخص / بدون مادر</option>
+                    {mothers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {eligibleSpouses.length > 0 && (
+                <div>
+                  <label className="flex items-center gap-1 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                    <Heart className="w-3.5 h-3.5 text-rose-500" />
+                    همسر (از اعضای موجود — قابل انتخاب چندگانه)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-2 rounded-xl bg-white dark:bg-stone-950 border border-ivory-200 dark:border-stone-800">
+                    {eligibleSpouses.map((s) => {
+                      const active = spouseIds.includes(s.id);
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => toggleSpouse(s.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                            active
+                              ? 'bg-rose-700 text-white border-rose-700'
+                              : 'bg-ivory-50 dark:bg-stone-900 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                          }`}
+                        >
+                          {s.fullName}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Birth Date & Place */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -303,7 +431,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           </div>
 
-          {/* Death Date & Place (if deceased) */}
+          {/* Death Date & Place */}
           {!isAlive && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-2xl bg-stone-100/80 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700">
               <div>
@@ -315,7 +443,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   value={deathDate}
                   onChange={(e) => setDeathDate(e.target.value)}
                   placeholder="مثلاً: ۱۳۹۹/۰۳/۲۴"
-                  className="w-full px-3.5 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                 />
               </div>
               <div>
@@ -327,7 +455,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   value={deathPlace}
                   onChange={(e) => setDeathPlace(e.target.value)}
                   placeholder="مثلاً: شیراز"
-                  className="w-full px-3.5 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                 />
               </div>
             </div>
@@ -353,7 +481,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
               زندگی‌نامه و خاطرات (در کتاب چاپ می‌شود)
             </label>
             <textarea
-              rows={4}
+              rows={3}
               value={biography}
               onChange={(e) => setBiography(e.target.value)}
               placeholder="خلاصه‌ای از سرگذشت، ویژگی‌ها و خاطرات ماندگار این عضو خاندان..."

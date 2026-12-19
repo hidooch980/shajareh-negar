@@ -23,6 +23,8 @@ export function defaultBookSettings(familyName = 'خاندان ما'): BookSetti
     includeTimeline: true,
     includeGallery: true,
     includeIndex: true,
+    includeQrCode: true,
+    qrCodeUrl: 'https://hidooch980.github.io/shajareh-negar/',
   };
 }
 

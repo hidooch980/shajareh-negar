@@ -11,12 +11,10 @@ import {
   saveThemePreference,
 } from './utils/storage';
 import {
-  addChild,
   addParent,
-  addSpouse,
-  createBlankPerson,
+  createPersonWithRelations,
   deletePerson,
-  updatePerson,
+  updatePersonWithRelations,
 } from './utils/treeOps';
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
@@ -87,40 +85,58 @@ export const App: React.FC = () => {
   const handleModalSubmit = (values: PersonFormValues) => {
     if (!activeProject || !modalState.open) return;
 
-    if (modalState.kind === 'root') {
-      const created = createBlankPerson(values);
-      mutateActiveProject((proj) => ({ ...proj, people: [...proj.people, created] }));
-      setSelectedPersonId(created.id);
-    } else if (modalState.kind === 'edit') {
-      const next: Person = {
-        ...modalState.person,
-        ...values,
-        nickname: values.nickname || undefined,
-        birthDate: values.birthDate || undefined,
-        birthPlace: values.birthPlace || undefined,
-        deathDate: values.isAlive ? undefined : values.deathDate || undefined,
-        deathPlace: values.isAlive ? undefined : values.deathPlace || undefined,
-        occupation: values.occupation || undefined,
-        biography: values.biography || undefined,
-      };
+    const cleanFields = {
+      fullName: values.fullName,
+      nickname: values.nickname || undefined,
+      gender: values.gender,
+      birthDate: values.birthDate || undefined,
+      birthPlace: values.birthPlace || undefined,
+      isAlive: values.isAlive,
+      deathDate: values.isAlive ? undefined : values.deathDate || undefined,
+      deathPlace: values.isAlive ? undefined : values.deathPlace || undefined,
+      occupation: values.occupation || undefined,
+      photo: values.photo,
+      biography: values.biography || undefined,
+    };
+
+    if (modalState.kind === 'edit') {
       mutateActiveProject((proj) => ({
         ...proj,
-        people: updatePerson(proj.people, next),
+        people: updatePersonWithRelations(
+          proj.people,
+          modalState.person.id,
+          cleanFields,
+          values.fatherId || null,
+          values.motherId || null,
+          values.spouseIds
+        ),
       }));
-    } else if (modalState.kind === 'relative') {
+    } else if (modalState.kind === 'relative' && modalState.relation === 'parent') {
       let createdId = '';
       mutateActiveProject((proj) => {
-        if (modalState.relation === 'child') {
-          const res = addChild(proj.people, modalState.targetId, values);
-          createdId = res.newPerson.id;
-          return { ...proj, people: res.people };
-        }
-        if (modalState.relation === 'spouse') {
-          const res = addSpouse(proj.people, modalState.targetId, values);
-          createdId = res.newPerson.id;
-          return { ...proj, people: res.people };
-        }
-        const res = addParent(proj.people, modalState.targetId, values);
+        const res = addParent(proj.people, modalState.targetId, cleanFields);
+        createdId = res.newPerson.id;
+        const withExtra = updatePersonWithRelations(
+          res.people,
+          res.newPerson.id,
+          cleanFields,
+          values.fatherId || null,
+          values.motherId || null,
+          [...new Set([...res.newPerson.spouseIds, ...values.spouseIds])]
+        );
+        return { ...proj, people: withExtra };
+      });
+      if (createdId) setSelectedPersonId(createdId);
+    } else {
+      let createdId = '';
+      mutateActiveProject((proj) => {
+        const res = createPersonWithRelations(
+          proj.people,
+          cleanFields,
+          values.fatherId || null,
+          values.motherId || null,
+          values.spouseIds
+        );
         createdId = res.newPerson.id;
         return { ...proj, people: res.people };
       });
@@ -245,13 +261,34 @@ export const App: React.FC = () => {
           : 'male'
         : 'male';
 
+    let defaultFatherId = '';
+    let defaultMotherId = '';
+    let defaultSpouseIds: string[] = [];
+
+    if (target && modalState.relation === 'child') {
+      if (target.gender === 'male') defaultFatherId = target.id;
+      else defaultMotherId = target.id;
+      if (target.spouseIds.length === 1) {
+        const sp = activeProject.people.find((p) => p.id === target.spouseIds[0]);
+        if (sp) {
+          if (sp.gender === 'male' && !defaultFatherId) defaultFatherId = sp.id;
+          if (sp.gender === 'female' && !defaultMotherId) defaultMotherId = sp.id;
+        }
+      }
+    } else if (target && modalState.relation === 'spouse') {
+      defaultSpouseIds = [target.id];
+    }
+
     return {
       isOpen: true,
       mode: 'create' as const,
       title: relationLabels[modalState.relation],
-      subtitle: 'پیوند خانوادگی به‌صورت خودکار ثبت می‌شود',
+      subtitle: 'پیوند خانوادگی به‌صورت خودکار ثبت می‌شود (قابل ویرایش در زیر)',
       initialPerson: null,
       defaultGender,
+      defaultFatherId,
+      defaultMotherId,
+      defaultSpouseIds,
     };
   }, [modalState, activeProject]);
 
@@ -349,6 +386,7 @@ export const App: React.FC = () => {
 
       <PersonModal
         {...modalProps}
+        people={activeProject.people}
         onClose={() => setModalState({ open: false })}
         onSubmit={handleModalSubmit}
         onDelete={

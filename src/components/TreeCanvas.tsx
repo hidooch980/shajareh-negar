@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { Person } from '../types/family';
 import { computeTreeLayout } from '../utils/layoutEngine';
-import { getFamilyStats, getLineage } from '../utils/treeOps';
+import { formatParentNames, getFamilyStats, getLineage } from '../utils/treeOps';
+import { FanChartView } from './FanChartView';
 import { formatLifespan, getInitials, toPersianDigits } from '../utils/persian';
 
 interface TreeCanvasProps {
@@ -56,6 +57,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightLineage, setHighlightLineage] = useState(false);
+  const [viewMode, setViewMode] = useState<'tree' | 'fan'>('tree');
 
   const layout = useMemo(() => computeTreeLayout(people), [people]);
   const stats = useMemo(() => getFamilyStats(people), [people]);
@@ -271,6 +273,31 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             )}
           </div>
 
+          <div className="flex items-center bg-white dark:bg-stone-800 border border-ivory-300 dark:border-stone-700 rounded-xl p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('tree')}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                viewMode === 'tree'
+                  ? 'bg-emerald-800 text-white'
+                  : 'text-stone-600 dark:text-stone-300'
+              }`}
+            >
+              درختی
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('fan')}
+              className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
+                viewMode === 'fan'
+                  ? 'bg-emerald-800 text-white'
+                  : 'text-stone-600 dark:text-stone-300'
+              }`}
+            >
+              دایره‌ای
+            </button>
+          </div>
+
           <button
             onClick={() => onOpenKinship(selectedId)}
             title="محاسبه‌گر نسبت فامیلی"
@@ -291,7 +318,16 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
         </div>
       </div>
 
-      {/* Interactive Canvas */}
+      {/* Circular Fan Chart View */}
+      {viewMode === 'fan' ? (
+        <FanChartView
+          people={people}
+          selectedId={selectedId}
+          onSelect={(id) => onSelect(id)}
+          onEditPerson={onEditPerson}
+        />
+      ) : (
+      /* Interactive Canvas */
       <div
         ref={containerRef}
         onMouseDown={handleMouseDown}
@@ -529,7 +565,9 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   {selectedPerson.fullName}
                 </div>
                 <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {selectedPerson.occupation || formatLifespan(selectedPerson.birthDate, selectedPerson.deathDate, selectedPerson.isAlive)}
+                  {formatParentNames(people, selectedPerson)
+                    ? `فرزند ${formatParentNames(people, selectedPerson)}`
+                    : selectedPerson.occupation || formatLifespan(selectedPerson.birthDate, selectedPerson.deathDate, selectedPerson.isAlive)}
                 </div>
               </div>
               <button
@@ -596,6 +634,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

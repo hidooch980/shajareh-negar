@@ -301,3 +301,114 @@ export function getFamilyStats(people: Person[]): FamilyStats {
     couplesCount: coupleKeys.size,
   };
 }
+
+export function getEligibleParents(
+  people: Person[],
+  personId?: string | null
+): { fathers: Person[]; mothers: Person[] } {
+  const excluded = new Set<string>();
+  if (personId) {
+    excluded.add(personId);
+    for (const descId of getDescendants(people, personId)) {
+      excluded.add(descId);
+    }
+  }
+  const eligible = people.filter((p) => !excluded.has(p.id));
+  return {
+    fathers: eligible.filter((p) => p.gender === 'male'),
+    mothers: eligible.filter((p) => p.gender === 'female'),
+  };
+}
+
+export function createPersonWithRelations(
+  people: Person[],
+  data: Partial<Person> & { fullName: string; gender: Gender },
+  fatherId?: string | null,
+  motherId?: string | null,
+  spouseIds: string[] = []
+): { people: Person[]; newPerson: Person } {
+  const idSet = new Set(people.map((p) => p.id));
+  const validParents = [fatherId, motherId].filter(
+    (id): id is string => Boolean(id && idSet.has(id))
+  );
+  const validSpouses = [...new Set(spouseIds)].filter((id) => idSet.has(id));
+
+  const newPerson = createBlankPerson({
+    ...data,
+    parentIds: validParents,
+    spouseIds: validSpouses,
+  });
+
+  const nextPeople = people.map((p) => {
+    if (validSpouses.includes(p.id)) {
+      return {
+        ...p,
+        spouseIds: [...new Set([...p.spouseIds, newPerson.id])],
+      };
+    }
+    return p;
+  });
+
+  return {
+    people: [...nextPeople, newPerson],
+    newPerson,
+  };
+}
+
+export function updatePersonWithRelations(
+  people: Person[],
+  personId: string,
+  updates: Partial<Person>,
+  fatherId?: string | null,
+  motherId?: string | null,
+  spouseIds: string[] = []
+): Person[] {
+  const existing = people.find((p) => p.id === personId);
+  if (!existing) return people;
+
+  const { fathers, mothers } = getEligibleParents(people, personId);
+  const eligibleParentIds = new Set([
+    ...fathers.map((p) => p.id),
+    ...mothers.map((p) => p.id),
+  ]);
+
+  const nextParentIds = [...new Set([fatherId, motherId].filter(
+    (id): id is string => Boolean(id && eligibleParentIds.has(id))
+  ))];
+
+  const idSet = new Set(people.map((p) => p.id));
+  const nextSpouseIds = [...new Set(spouseIds)].filter(
+    (id) => id !== personId && idSet.has(id)
+  );
+  const nextSpouseSet = new Set(nextSpouseIds);
+
+  return people.map((p) => {
+    if (p.id === personId) {
+      return {
+        ...p,
+        ...updates,
+        id: personId,
+        parentIds: nextParentIds,
+        spouseIds: nextSpouseIds,
+      };
+    }
+    // Keep spouseIds symmetric across all other members
+    const currentlyLinked = p.spouseIds.includes(personId);
+    const shouldBeLinked = nextSpouseSet.has(p.id);
+    if (shouldBeLinked && !currentlyLinked) {
+      return { ...p, spouseIds: [...p.spouseIds, personId] };
+    }
+    if (!shouldBeLinked && currentlyLinked) {
+      return { ...p, spouseIds: p.spouseIds.filter((sid) => sid !== personId) };
+    }
+    return p;
+  });
+}
+
+export function formatParentNames(people: Person[], person: Person): string | null {
+  const parents = getParentsOf(people, person);
+  if (parents.length === 0) return null;
+  // Put father first if both exist
+  const sorted = [...parents].sort((a, b) => (a.gender === 'male' ? -1 : b.gender === 'male' ? 1 : 0));
+  return sorted.map((p) => p.fullName).join(' و ');
+}

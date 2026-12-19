@@ -7,6 +7,7 @@ import {
   toPersianDigits,
 } from '../utils/persian';
 import { getChildrenOf, getFamilyStats, getParentsOf, getSpousesOf } from '../utils/treeOps';
+import { generateQrMatrix } from '../utils/qrCode';
 
 interface BookPagesProps {
   pages: BookPage[];
@@ -281,6 +282,49 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 <p className="text-sm text-stone-700 leading-8 whitespace-pre-line text-justify">
                   {settings.preface || 'تقدیم به تمامی نیاکان و نسل‌های آینده این خاندان.'}
                 </p>
+
+                {settings.includeQrCode && (() => {
+                  const qrUrl = settings.qrCodeUrl || 'https://hidooch980.github.io/shajareh-negar/';
+                  const { size, modules } = generateQrMatrix(qrUrl);
+                  const quiet = 2;
+                  const viewSize = size + quiet * 2;
+                  return (
+                    <div className="mt-8 p-4 rounded-2xl border border-ivory-300 bg-ivory-50/80 flex items-center gap-4">
+                      <svg
+                        viewBox={`0 0 ${viewSize} ${viewSize}`}
+                        className="w-20 h-20 shrink-0 rounded-lg border border-stone-200 bg-white p-1"
+                        shapeRendering="crispEdges"
+                      >
+                        <rect width={viewSize} height={viewSize} fill="#FFFFFF" />
+                        {modules.map((row, r) =>
+                          row.map((cell, c) =>
+                            cell ? (
+                              <rect
+                                key={`${r}-${c}`}
+                                x={c + quiet}
+                                y={r + quiet}
+                                width="1"
+                                height="1"
+                                fill="#042A22"
+                              />
+                            ) : null
+                          )
+                        )}
+                      </svg>
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-emerald-950">
+                          نسخه آنلاین و تعاملی شجره‌نامه
+                        </div>
+                        <p className="text-[11px] text-stone-600 mt-1 leading-relaxed">
+                          کد QR را با دوربین گوشی اسکن کنید تا به نسخه آنلاین شجره‌نامه دسترسی داشته باشید.
+                        </p>
+                        <div className="text-[10px] text-stone-500 mt-1 truncate" dir="ltr">
+                          {qrUrl}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               <PageFooter pageNumber={page.pageNumber} title={settings.title} />

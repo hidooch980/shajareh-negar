@@ -52,6 +52,8 @@ export interface BookSettings {
   includeTimeline: boolean;
   includeGallery: boolean;
   includeIndex: boolean;
+  includeQrCode: boolean;
+  qrCodeUrl: string;
 }
 
 export interface FamilyProject {

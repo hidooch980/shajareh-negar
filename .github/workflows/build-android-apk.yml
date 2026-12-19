@@ -1,0 +1,68 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Add and sync Capacitor Android project
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk shajareh-negar-android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shajareh-negar-android-apk
+          path: shajareh-negar-android.apk
+
+      - name: Publish Android APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v3.0-android"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" shajareh-negar-android.apk --clobber
+          else
+            gh release create "$TAG" shajareh-negar-android.apk               --title "شجره‌نگار نسخه ۳ — اپلیکیشن اندروید (APK)"               --notes "نسخه نصبی اندروید اپلیکیشن فارسی شجره‌نگار (ساخت شجره‌نامه تعاملی و تبدیل به کتاب PDF). برای نصب روی گوشی اندروید، فایل `shajareh-negar-android.apk` را دانلود و نصب کنید."
+          fi

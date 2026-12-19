@@ -26,6 +26,8 @@ export function createSampleProject(): FamilyProject {
       includeTimeline: true,
       includeGallery: true,
       includeIndex: true,
+      includeQrCode: true,
+      qrCodeUrl: 'https://hidooch980.github.io/shajareh-negar/',
     },
     gallery: [],
     people: [

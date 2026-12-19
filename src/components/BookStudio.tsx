@@ -347,6 +347,21 @@ export const BookStudio: React.FC<BookStudioProps> = ({
               </div>
             </div>
 
+            {settings.includeQrCode && (
+              <div>
+                <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1">
+                  لینک کد QR روی کتاب
+                </label>
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={settings.qrCodeUrl ?? 'https://hidooch980.github.io/shajareh-negar/'}
+                  onChange={(e) => update('qrCodeUrl', e.target.value)}
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950 text-left"
+                />
+              </div>
+            )}
+
             {/* Section toggles */}
             <div>
               <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-2">
@@ -363,6 +378,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
                     ['includeTimeline', 'خط زمانی خاندان'],
                     ['includeGallery', 'گالری تصاویر خاندان'],
                     ['includeIndex', 'نمایه الفبایی اعضا'],
+                    ['includeQrCode', 'کد QR نسخه آنلاین روی کتاب'],
                   ] as [keyof BookSettings, string][]
                 ).map(([key, label]) => (
                   <label

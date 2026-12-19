@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, MapPin, Plus, Search, Users } from 'lucide-react';
 import { Person } from '../types/family';
-import { computeGenerations } from '../utils/treeOps';
+import { computeGenerations, formatParentNames } from '../utils/treeOps';
 import {
   formatLifespan,
   generationLabel,
@@ -205,6 +205,12 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                   </div>
 
                   <div className="mt-3 space-y-1 text-xs text-stone-600 dark:text-stone-400">
+                    {formatParentNames(people, p) && (
+                      <div className="flex items-center gap-1.5 text-emerald-900 dark:text-emerald-300 font-medium">
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">فرزند {formatParentNames(people, p)}</span>
+                      </div>
+                    )}
                     {p.occupation && (
                       <div className="flex items-center gap-1.5">
                         <Briefcase className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
