@@ -42,10 +42,10 @@ jobs:
           node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Set Android versionCode (7) and versionName (7.0.0)
+      - name: Set Android versionCode (8) and versionName (7.1.0)
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 7/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "7.0.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 8/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "7.1.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: Build Unsigned Release APK
@@ -88,10 +88,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v7.0-android"
+          TAG="v7.1-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۷ — نسخه امضاشده رسمی اندروید، آپدیت خودکار و طراحی بومی (APK)"               --notes "نسخه ۷.۰.۰ امضاشده رسمی اپلیکیشن اندروید شجره‌نگار با امضای Release معتبر (نصب بروزرسانی‌های آینده روی نسخه قبلی بدون پاک شدن داده‌ها)، سیستم بررسی و اعلان خودکار آپدیت داخل برنامه (اندروید و PWA)، آیکون اختصاصی شجره‌نگار، صفحه شروع (Splash Screen) برندینگ‌شده، هماهنگی نوار وضعیت و مدیریت هوشمند دکمه بازگشت گوشی. فایل shajareh-negar-android.apk را دانلود و نصب کنید."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۷.۱ — صفحه لایه ورود امن، جداسازی کش کاربری و قفل فوری (APK امضاشده)"               --notes "نسخه ۷.۱.۰ امضاشده رسمی شجره‌نگار با لایه امنیتی جدید: صفحه ورود تمام‌صفحه اجباری پیش از بارگذاری هرگونه اطلاعات شجره‌نامه، جداسازی کامل حافظه محلی برای هر کاربر، پاک‌سازی خودکار کش دستگاه هنگام خروج از حساب، دکمه قفل فوری در هدر، و امکان نصب مستقیم روی نسخه ۷.۰.۰ بدون نیاز به حذف نسخه قبلی. فایل shajareh-negar-android.apk را دانلود و نصب کنید."
           fi

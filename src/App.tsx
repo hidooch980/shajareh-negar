@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { GitBranch, Mail, X } from 'lucide-react';
+import { GitBranch, Loader2, Mail, ShieldCheck, X } from 'lucide-react';
 import {
   AppTab,
   BookSettings,
@@ -12,6 +12,7 @@ import {
 } from './types/family';
 import { createSampleProject } from './data/sampleFamily';
 import {
+  clearUserStorage,
   createEmptyProject,
   loadActiveProjectId,
   loadProjectsFromStorage,
@@ -51,6 +52,7 @@ import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
 import { AuthModal } from './components/AuthModal';
+import { AuthGateScreen } from './components/AuthGateScreen';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
 import { ActivityLogModal } from './components/ActivityLogModal';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -75,13 +77,11 @@ type ModalState =
   | { open: true; kind: 'relative'; targetId: string; relation: 'child' | 'spouse' | 'parent' };
 
 export const App: React.FC = () => {
-  const [projects, setProjects] = useState<FamilyProject[]>(() =>
-    loadProjectsFromStorage([createSampleProject()])
-  );
-  const [activeProjectId, setActiveProjectId] = useState<string>(() => {
-    const saved = loadActiveProjectId();
-    return saved ?? projects[0]?.id ?? '';
-  });
+  // Strict authentication-first state: NO family data loaded until signed in
+  const [authChecking, setAuthChecking] = useState(true);
+  const [isLocking, setIsLocking] = useState(false);
+  const [projects, setProjects] = useState<FamilyProject[]>([]);
+  const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<AppTab>('tree');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [modalState, setModalState] = useState<ModalState>({ open: false });
@@ -134,6 +134,7 @@ export const App: React.FC = () => {
 
   const projectsRef = useRef<FamilyProject[]>(projects);
   projectsRef.current = projects;
+  const currentUserIdRef = useRef<string | null>(null);
   const skipNextAutoSyncRef = useRef(false);
   const hasInitialSyncCompletedRef = useRef(false);
   const acceptingTokenRef = useRef(false);
@@ -149,14 +150,16 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
-    saveProjectsToStorage(projects);
-  }, [projects]);
+    if (user && projects.length > 0) {
+      saveProjectsToStorage(user.id, projects);
+    }
+  }, [projects, user]);
 
   useEffect(() => {
-    if (activeProject?.id) {
-      saveActiveProjectId(activeProject.id);
+    if (user && activeProject?.id) {
+      saveActiveProjectId(user.id, activeProject.id);
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, user]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
@@ -230,8 +233,15 @@ export const App: React.FC = () => {
         await upsertCloudProjects(userId, toUpload);
       }
 
+      const nextProjects = merged.length > 0 ? merged : [createSampleProject()];
       skipNextAutoSyncRef.current = true;
-      setProjects(merged.length > 0 ? merged : [createSampleProject()]);
+      setProjects(nextProjects);
+      setActiveProjectId((prev) => {
+        if (prev && nextProjects.some((p) => p.id === prev)) return prev;
+        const savedId = loadActiveProjectId(userId);
+        if (savedId && nextProjects.some((p) => p.id === savedId)) return savedId;
+        return nextProjects[0]?.id ?? '';
+      });
       setPendingInvites(incoming);
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
@@ -239,6 +249,13 @@ export const App: React.FC = () => {
     } catch {
       setSyncStatus('error');
       setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
+      // If offline on first login with no cached projects, still provide an editable fallback project
+      if (projectsRef.current.length === 0) {
+        const fallback = [createSampleProject()];
+        skipNextAutoSyncRef.current = true;
+        setProjects(fallback);
+        setActiveProjectId(fallback[0].id);
+      }
     }
   }, []);
 
@@ -282,18 +299,84 @@ export const App: React.FC = () => {
     [performCloudSync]
   );
 
+  const wipeSessionData = useCallback((userIdToClear?: string | null) => {
+    clearUserStorage(userIdToClear);
+    hasInitialSyncCompletedRef.current = false;
+    skipNextAutoSyncRef.current = true;
+    projectsRef.current = [];
+    setProjects([]);
+    setActiveProjectId('');
+    setSelectedPersonId(null);
+    setHighlightedPathIds(null);
+    setModalState({ open: false });
+    setKinshipModal({ open: false });
+    setAuthModalOpen(false);
+    setCollaboratorsModalOpen(false);
+    setActivityLogModalOpen(false);
+    setSyncStatus('idle');
+    setLastSyncedAt(null);
+    setSyncError(null);
+    setPendingInvites([]);
+  }, []);
+
+  const hydrateUserLocalCache = useCallback((userId: string) => {
+    const cached = loadProjectsFromStorage(userId, []);
+    if (cached.length > 0) {
+      skipNextAutoSyncRef.current = true;
+      projectsRef.current = cached;
+      setProjects(cached);
+      const savedActive = loadActiveProjectId(userId);
+      setActiveProjectId(
+        savedActive && cached.some((p) => p.id === savedActive) ? savedActive : cached[0].id
+      );
+    }
+  }, []);
+
+  const handleQuickLock = useCallback(async () => {
+    if (isLocking) return;
+    setIsLocking(true);
+    const activeUserId = currentUserIdRef.current ?? user?.id ?? null;
+    try {
+      // Best-effort sync of any pending cloud edits before wiping & locking
+      if (activeUserId && projectsRef.current.length > 0 && hasInitialSyncCompletedRef.current) {
+        await Promise.race([
+          upsertCloudProjects(activeUserId, projectsRef.current).catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+        ]);
+      }
+      currentUserIdRef.current = null;
+      wipeSessionData(activeUserId);
+      await supabase.auth.signOut();
+    } catch {
+      // Even if signOut network call fails, local cache & memory are already wiped
+      currentUserIdRef.current = null;
+      wipeSessionData(activeUserId);
+    } finally {
+      setIsLocking(false);
+    }
+  }, [isLocking, user?.id, wipeSessionData]);
+
   // Listen to Supabase Auth session & recovery events
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (!mounted) return;
-      const currentUser = data.session?.user ?? null;
-      setUser(currentUser);
-      if (currentUser) {
-        void performCloudSync(currentUser.id, currentUser.email);
-      }
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!mounted) return;
+        const currentUser = data.session?.user ?? null;
+        setUser(currentUser);
+        if (currentUser) {
+          currentUserIdRef.current = currentUser.id;
+          hydrateUserLocalCache(currentUser.id);
+          void performCloudSync(currentUser.id, currentUser.email);
+        } else {
+          currentUserIdRef.current = null;
+        }
+      })
+      .finally(() => {
+        if (mounted) setAuthChecking(false);
+      });
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user ?? null;
@@ -304,14 +387,18 @@ export const App: React.FC = () => {
         setAuthModalOpen(true);
       }
 
-      if (nextUser && (event === 'SIGNED_IN' || event === 'USER_UPDATED')) {
-        void performCloudSync(nextUser.id, nextUser.email);
-      } else if (!nextUser) {
-        hasInitialSyncCompletedRef.current = false;
-        setSyncStatus('idle');
-        setLastSyncedAt(null);
-        setSyncError(null);
-        setPendingInvites([]);
+      if (nextUser) {
+        if (currentUserIdRef.current !== nextUser.id) {
+          currentUserIdRef.current = nextUser.id;
+          hydrateUserLocalCache(nextUser.id);
+        }
+        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          void performCloudSync(nextUser.id, nextUser.email);
+        }
+      } else {
+        const prevUserId = currentUserIdRef.current;
+        currentUserIdRef.current = null;
+        wipeSessionData(prevUserId);
       }
     });
 
@@ -319,7 +406,7 @@ export const App: React.FC = () => {
       mounted = false;
       listener.subscription.unsubscribe();
     };
-  }, [performCloudSync]);
+  }, [performCloudSync, hydrateUserLocalCache, wipeSessionData]);
 
   // Trigger pending invite acceptance whenever user signs in with a saved token
   useEffect(() => {
@@ -771,7 +858,62 @@ export const App: React.FC = () => {
     };
   }, [modalState, activeProject, activePermissions]);
 
-  if (!activeProject) return null;
+  // 1. Initial session verification screen — zero family data mounted
+  if (authChecking) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 bg-gradient-to-b from-emerald-950 via-emerald-950 to-stone-950 text-ivory-50"
+      >
+        <div className="w-20 h-20 rounded-3xl p-1 bg-gradient-to-br from-gold-400 via-gold-500 to-emerald-700 shadow-2xl mb-5">
+          <div className="w-full h-full rounded-[20px] overflow-hidden bg-emerald-950">
+            <img src="./icon.svg" alt="شجره‌نگار" className="w-full h-full object-cover" />
+          </div>
+        </div>
+        <h1 className="text-xl font-black tracking-tight text-ivory-50 mb-2">شجره‌نگار</h1>
+        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-900/70 border border-gold-400/35 text-xs font-bold text-gold-300">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>در حال بررسی نشست امن...</span>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Mandatory full-screen Login Gate — zero family data in DOM when unauthenticated
+  if (!user) {
+    return (
+      <>
+        <AuthGateScreen
+          darkMode={darkMode}
+          onToggleDark={() => setDarkMode((d) => !d)}
+          hasPendingInvite={Boolean(pendingInviteToken)}
+        />
+        <UpdateBanner />
+      </>
+    );
+  }
+
+  // 3. Authenticated initial cloud sync screen (fresh device with empty local cache)
+  if (!activeProject) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 bg-gradient-to-b from-emerald-950 via-emerald-950 to-stone-950 text-ivory-50"
+      >
+        <div className="w-20 h-20 rounded-3xl p-1 bg-gradient-to-br from-gold-400 via-gold-500 to-emerald-700 shadow-2xl mb-5">
+          <div className="w-full h-full rounded-[20px] overflow-hidden bg-emerald-950">
+            <img src="./icon.svg" alt="شجره‌نگار" className="w-full h-full object-cover" />
+          </div>
+        </div>
+        <h1 className="text-xl font-black tracking-tight text-ivory-50 mb-2">شجره‌نگار</h1>
+        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-900/70 border border-gold-400/35 text-xs font-bold text-gold-300">
+          <ShieldCheck className="w-4 h-4" />
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>در حال بازیابی امن شجره‌نامه‌های شما...</span>
+        </div>
+      </div>
+    );
+  }
 
   const activeBranchRootPerson = activeProject.branchRootId
     ? activeProject.people.find((p) => p.id === activeProject.branchRootId)
@@ -794,6 +936,8 @@ export const App: React.FC = () => {
         }}
         onOpenCollaborators={() => setCollaboratorsModalOpen(true)}
         onOpenActivityLog={() => setActivityLogModalOpen(true)}
+        onQuickLock={() => void handleQuickLock()}
+        isLocking={isLocking}
         accessRole={activeProject.accessRole ?? 'owner'}
         pendingInviteCount={pendingInvites.length}
       />
@@ -1023,6 +1167,7 @@ export const App: React.FC = () => {
         onSyncNow={async () => {
           if (user) await performCloudSync(user.id, user.email);
         }}
+        onSignOut={handleQuickLock}
       />
 
       <ActivityLogModal

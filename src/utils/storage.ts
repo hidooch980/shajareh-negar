@@ -1,8 +1,18 @@
 import { BookSettings, FamilyProject, GalleryItem, Person, VoiceMemory } from '../types/family';
 
-const STORAGE_KEY = 'shajareh_negar_projects_v1';
-const ACTIVE_KEY = 'shajareh_negar_active_v1';
+export const LEGACY_STORAGE_KEYS = ['shajareh_negar_projects_v1', 'shajareh_negar_v1'] as const;
+export const LEGACY_ACTIVE_KEY = 'shajareh_negar_active_v1';
+const USER_STORAGE_PREFIX = 'shajareh_negar_v1_user_';
+const USER_ACTIVE_PREFIX = 'shajareh_negar_active_v1_user_';
 const THEME_KEY = 'shajareh_negar_theme_v1';
+
+export function getUserStorageKey(userId: string): string {
+  return `${USER_STORAGE_PREFIX}${userId}`;
+}
+
+export function getUserActiveKey(userId: string): string {
+  return `${USER_ACTIVE_PREFIX}${userId}`;
+}
 
 export const DEFAULT_OPENING_PHRASE = 'به‌نام خداوند جان و خرد';
 export const DEFAULT_OPENING_POEM =
@@ -68,7 +78,10 @@ function parseVoiceMemories(raw: unknown): VoiceMemory[] | undefined {
         title: v.title,
         audioUrl: v.audioUrl,
         recordedAt: typeof v.recordedAt === 'string' ? v.recordedAt : new Date().toISOString(),
-        durationSec: typeof v.durationSec === 'number' && Number.isFinite(v.durationSec) ? v.durationSec : undefined,
+        durationSec:
+          typeof v.durationSec === 'number' && Number.isFinite(v.durationSec)
+            ? v.durationSec
+            : undefined,
         recordedBy: typeof v.recordedBy === 'string' ? v.recordedBy : undefined,
       });
     }
@@ -116,7 +129,11 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
     for (const g of obj.gallery) {
       if (!g || typeof g !== 'object') continue;
       const gi = g as Record<string, unknown>;
-      if (typeof gi.id === 'string' && typeof gi.title === 'string' && typeof gi.imageDataUrl === 'string') {
+      if (
+        typeof gi.id === 'string' &&
+        typeof gi.title === 'string' &&
+        typeof gi.imageDataUrl === 'string'
+      ) {
         gallery.push({
           id: gi.id,
           title: gi.title,
@@ -146,7 +163,7 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
     name: obj.name.trim() || 'شجره‌نامه واردشده',
     description: typeof obj.description === 'string' ? obj.description : undefined,
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : now,
-    updatedAt: now,
+    updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : now,
     people,
     gallery,
     bookSettings: {
@@ -173,42 +190,122 @@ export function parseProjectJson(jsonText: string): { project?: FamilyProject; e
   }
 }
 
-export function loadProjectsFromStorage(fallback: FamilyProject[]): FamilyProject[] {
+function parseProjectArray(raw: string | null): FamilyProject[] {
+  if (!raw) return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return fallback;
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) return fallback;
-    const valid = parsed
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    return parsed
       .map((item) => validateProjectPayload(item))
       .filter((p): p is FamilyProject => Boolean(p));
+  } catch {
+    return [];
+  }
+}
+
+function removeLegacyGlobalKeys(): void {
+  try {
+    for (const legacyKey of LEGACY_STORAGE_KEYS) {
+      localStorage.removeItem(legacyKey);
+    }
+    localStorage.removeItem(LEGACY_ACTIVE_KEY);
+  } catch {
+    // Ignore storage errors gracefully
+  }
+}
+
+/**
+ * Safely migrates any v7.0 legacy global storage into the authenticated user's
+ * isolated storage key once, then removes the old shared global keys.
+ */
+export function migrateLegacyStorageForUser(userId: string): FamilyProject[] | null {
+  if (!userId) return null;
+  try {
+    const userKey = getUserStorageKey(userId);
+    const existingUserData = localStorage.getItem(userKey);
+
+    let migrated: FamilyProject[] | null = null;
+    if (!existingUserData) {
+      for (const legacyKey of LEGACY_STORAGE_KEYS) {
+        const legacyRaw = localStorage.getItem(legacyKey);
+        const valid = parseProjectArray(legacyRaw);
+        if (valid.length > 0) {
+          localStorage.setItem(userKey, JSON.stringify(valid));
+          migrated = valid;
+          break;
+        }
+      }
+
+      const legacyActive = localStorage.getItem(LEGACY_ACTIVE_KEY);
+      if (legacyActive && !localStorage.getItem(getUserActiveKey(userId))) {
+        localStorage.setItem(getUserActiveKey(userId), legacyActive);
+      }
+    }
+
+    // Always clean up old global keys so unauthenticated data never lingers
+    removeLegacyGlobalKeys();
+    return migrated;
+  } catch {
+    return null;
+  }
+}
+
+export function loadProjectsFromStorage(
+  userId: string,
+  fallback: FamilyProject[] = []
+): FamilyProject[] {
+  if (!userId) return fallback;
+  try {
+    migrateLegacyStorageForUser(userId);
+    const raw = localStorage.getItem(getUserStorageKey(userId));
+    const valid = parseProjectArray(raw);
     return valid.length > 0 ? valid : fallback;
   } catch {
     return fallback;
   }
 }
 
-export function saveProjectsToStorage(projects: FamilyProject[]): void {
+export function saveProjectsToStorage(userId: string, projects: FamilyProject[]): void {
+  if (!userId) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
+    localStorage.setItem(getUserStorageKey(userId), JSON.stringify(projects));
   } catch {
     // Ignore storage quota errors gracefully
   }
 }
 
-export function loadActiveProjectId(): string | null {
+export function loadActiveProjectId(userId: string): string | null {
+  if (!userId) return null;
   try {
-    return localStorage.getItem(ACTIVE_KEY);
+    return localStorage.getItem(getUserActiveKey(userId));
   } catch {
     return null;
   }
 }
 
-export function saveActiveProjectId(id: string): void {
+export function saveActiveProjectId(userId: string, id: string): void {
+  if (!userId || !id) return;
   try {
-    localStorage.setItem(ACTIVE_KEY, id);
+    localStorage.setItem(getUserActiveKey(userId), id);
   } catch {
     // Ignore
+  }
+}
+
+/**
+ * Completely wipes the authenticated user's local family-tree cache (and any
+ * legacy global keys) on sign-out / quick lock so zero personal data remains
+ * readable on the device.
+ */
+export function clearUserStorage(userId?: string | null): void {
+  try {
+    if (userId) {
+      localStorage.removeItem(getUserStorageKey(userId));
+      localStorage.removeItem(getUserActiveKey(userId));
+    }
+    removeLegacyGlobalKeys();
+  } catch {
+    // Ignore storage errors gracefully
   }
 }
 

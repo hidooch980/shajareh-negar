@@ -7,6 +7,7 @@ import {
   GitFork,
   History,
   Loader2,
+  Lock,
   Moon,
   ShieldCheck,
   Sun,
@@ -29,6 +30,8 @@ interface HeaderProps {
   onOpenAuth: () => void;
   onOpenCollaborators: () => void;
   onOpenActivityLog: () => void;
+  onQuickLock: () => void;
+  isLocking?: boolean;
   accessRole?: ProjectAccessRole;
   pendingInviteCount?: number;
 }
@@ -52,6 +55,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenAuth,
   onOpenCollaborators,
   onOpenActivityLog,
+  onQuickLock,
+  isLocking = false,
   accessRole = 'owner',
   pendingInviteCount = 0,
 }) => {
@@ -69,7 +74,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۷
+                  نسخه ۷.۱
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -151,6 +156,20 @@ export const Header: React.FC<HeaderProps> = ({
                   <span>ورود / ابری</span>
                 </>
               )}
+            </button>
+
+            <button
+              onClick={onQuickLock}
+              disabled={isLocking}
+              title="قفل فوری و خروج امن (پاک‌سازی کش دستگاه)"
+              className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 transition-colors disabled:opacity-60"
+            >
+              {isLocking ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              <span className="hidden xl:inline">قفل فوری</span>
             </button>
 
             <button

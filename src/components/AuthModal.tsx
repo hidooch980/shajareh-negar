@@ -38,6 +38,7 @@ interface AuthModalProps {
   syncError: string | null;
   projectCount: number;
   onSyncNow: () => Promise<void>;
+  onSignOut?: () => Promise<void>;
 }
 
 function formatSyncTime(iso: string | null): string {
@@ -66,6 +67,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   syncError,
   projectCount,
   onSyncNow,
+  onSignOut,
 }) => {
   const [mode, setMode] = useState<AuthModalMode>(user ? 'account' : initialMode);
   const [email, setEmail] = useState('');
@@ -303,13 +305,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
     setFeedback(null);
     try {
-      await supabase.auth.signOut();
+      if (onSignOut) {
+        await onSignOut();
+      } else {
+        await supabase.auth.signOut();
+      }
       setShowChangePassword(false);
       setMode('signin');
-      setFeedback({
-        type: 'ok',
-        text: 'با امنیت از حساب کاربری خارج شدید. نسخه آفلاین روی دستگاه شما همچنان در دسترس است.',
-      });
+      onClose();
     } finally {
       setLoading(false);
     }
