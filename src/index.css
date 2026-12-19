@@ -70,6 +70,52 @@
   height: 210mm;
 }
 
+/* Heirloom book heading font presets */
+.book-heading-vazirmatn {
+  font-family: 'Vazirmatn', Tahoma, Arial, sans-serif;
+}
+
+.book-heading-lalezar {
+  font-family: 'Lalezar', 'Vazirmatn', Tahoma, sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.book-heading-naskh {
+  font-family: 'Noto Naskh Arabic', 'Vazirmatn', Georgia, serif;
+}
+
+/* Book body font scale presets */
+.book-body-sm {
+  font-size: 11px;
+  line-height: 1.75;
+}
+.book-body-md {
+  font-size: 12.5px;
+  line-height: 1.85;
+}
+.book-body-lg {
+  font-size: 14px;
+  line-height: 1.95;
+}
+
+/* Two-column biography layout */
+.book-bio-two-col {
+  column-count: 2;
+  column-gap: 1.25rem;
+  column-rule: 1px solid rgba(166, 124, 46, 0.22);
+}
+
+/* Duplex binding gutter margins (RTL book: odd pages have spine on right, even pages on left) */
+.book-gutter-odd {
+  padding-right: 3.5rem !important;
+  padding-left: 2.25rem !important;
+}
+
+.book-gutter-even {
+  padding-left: 3.5rem !important;
+  padding-right: 2.25rem !important;
+}
+
 .print-only-full-book {
   display: none;
 }
@@ -111,6 +157,16 @@
     break-after: page !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+
+  .book-gutter-odd {
+    padding-right: 22mm !important;
+    padding-left: 12mm !important;
+  }
+
+  .book-gutter-even {
+    padding-left: 22mm !important;
+    padding-right: 12mm !important;
   }
 
   .book-page-sheet:last-child {

@@ -52,6 +52,13 @@ import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
 import { AuthModal } from './components/AuthModal';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
+import { ActivityLogModal } from './components/ActivityLogModal';
+import {
+  ActivityActionType,
+  buildActivitySummary,
+  logProjectActivity,
+  ProjectActivityEntry,
+} from './utils/auditLog';
 
 const PENDING_INVITE_STORAGE_KEY = 'shajareh_pending_invite_token';
 
@@ -85,6 +92,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
+  const [activityLogModalOpen, setActivityLogModalOpen] = useState(false);
+  const bookLogTimerRef = useRef<number | null>(null);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
@@ -283,15 +292,28 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [projects, user]);
 
-  const mutateActiveProject = (updater: (proj: FamilyProject) => FamilyProject) => {
+  const mutateActiveProject = (
+    updater: (proj: FamilyProject) => FamilyProject,
+    activity?: { actionType: ActivityActionType; detail?: string }
+  ) => {
     if (!activeProject || activePermissions.isReadOnly) return;
+    const updatedProject: FamilyProject = {
+      ...updater(activeProject),
+      updatedAt: new Date().toISOString(),
+    };
     setProjects((prev) =>
-      prev.map((p) =>
-        p.id === activeProject.id
-          ? { ...updater(p), updatedAt: new Date().toISOString() }
-          : p
-      )
+      prev.map((p) => (p.id === activeProject.id ? updatedProject : p))
     );
+    if (activity && user?.email && updatedProject.cloudId) {
+      void logProjectActivity({
+        project: updatedProject,
+        userId: user.id,
+        userEmail: user.email,
+        actionType: activity.actionType,
+        summary: buildActivitySummary(activity.actionType, activity.detail),
+        includeSnapshot: true,
+      });
+    }
   };
 
   const handleModalSubmit = (values: PersonFormValues) => {
@@ -312,19 +334,28 @@ export const App: React.FC = () => {
       }
 
       if (!canEditStructure && canEditNarrative) {
-        // Narrator mode: strictly update photo and biography only
-        mutateActiveProject((proj) => ({
-          ...proj,
-          people: proj.people.map((p) =>
-            p.id === modalState.person.id
-              ? {
-                  ...p,
-                  photo: values.photo,
-                  biography: values.biography || undefined,
-                }
-              : p
-          ),
-        }));
+        const prevVoiceCount = modalState.person.voiceMemories?.length ?? 0;
+        const nextVoiceCount = values.voiceMemories.length;
+        // Narrator mode: strictly update photo, biography, and voice memories
+        mutateActiveProject(
+          (proj) => ({
+            ...proj,
+            people: proj.people.map((p) =>
+              p.id === modalState.person.id
+                ? {
+                    ...p,
+                    photo: values.photo,
+                    biography: values.biography || undefined,
+                    voiceMemories: values.voiceMemories.length > 0 ? values.voiceMemories : undefined,
+                  }
+                : p
+            ),
+          }),
+          {
+            actionType: nextVoiceCount > prevVoiceCount ? 'voice_added' : 'bio_updated',
+            detail: modalState.person.fullName,
+          }
+        );
         setModalState({ open: false });
         return;
       }
@@ -341,19 +372,28 @@ export const App: React.FC = () => {
         occupation: values.occupation || undefined,
         photo: values.photo,
         biography: values.biography || undefined,
+        voiceMemories: values.voiceMemories.length > 0 ? values.voiceMemories : undefined,
       };
 
-      mutateActiveProject((proj) => ({
-        ...proj,
-        people: updatePersonWithRelations(
-          proj.people,
-          modalState.person.id,
-          cleanFields,
-          values.fatherId || null,
-          values.motherId || null,
-          values.spouseIds
-        ),
-      }));
+      const prevVoiceCount = modalState.person.voiceMemories?.length ?? 0;
+      const nextVoiceCount = values.voiceMemories.length;
+      mutateActiveProject(
+        (proj) => ({
+          ...proj,
+          people: updatePersonWithRelations(
+            proj.people,
+            modalState.person.id,
+            cleanFields,
+            values.fatherId || null,
+            values.motherId || null,
+            values.spouseIds
+          ),
+        }),
+        {
+          actionType: nextVoiceCount > prevVoiceCount ? 'voice_added' : 'member_updated',
+          detail: values.fullName,
+        }
+      );
       setModalState({ open: false });
       return;
     }
@@ -370,6 +410,7 @@ export const App: React.FC = () => {
       occupation: values.occupation || undefined,
       photo: values.photo,
       biography: values.biography || undefined,
+      voiceMemories: values.voiceMemories.length > 0 ? values.voiceMemories : undefined,
     };
 
     if (modalState.kind === 'relative' && modalState.relation === 'parent') {
@@ -378,19 +419,22 @@ export const App: React.FC = () => {
         return;
       }
       let createdId = '';
-      mutateActiveProject((proj) => {
-        const res = addParent(proj.people, modalState.targetId, cleanFields);
-        createdId = res.newPerson.id;
-        const withExtra = updatePersonWithRelations(
-          res.people,
-          res.newPerson.id,
-          cleanFields,
-          values.fatherId || null,
-          values.motherId || null,
-          [...new Set([...res.newPerson.spouseIds, ...values.spouseIds])]
-        );
-        return { ...proj, people: withExtra };
-      });
+      mutateActiveProject(
+        (proj) => {
+          const res = addParent(proj.people, modalState.targetId, cleanFields);
+          createdId = res.newPerson.id;
+          const withExtra = updatePersonWithRelations(
+            res.people,
+            res.newPerson.id,
+            cleanFields,
+            values.fatherId || null,
+            values.motherId || null,
+            [...new Set([...res.newPerson.spouseIds, ...values.spouseIds])]
+          );
+          return { ...proj, people: withExtra };
+        },
+        { actionType: 'member_added', detail: values.fullName }
+      );
       if (createdId) setSelectedPersonId(createdId);
     } else {
       if (
@@ -409,17 +453,20 @@ export const App: React.FC = () => {
         return;
       }
       let createdId = '';
-      mutateActiveProject((proj) => {
-        const res = createPersonWithRelations(
-          proj.people,
-          cleanFields,
-          values.fatherId || null,
-          values.motherId || null,
-          values.spouseIds
-        );
-        createdId = res.newPerson.id;
-        return { ...proj, people: res.people };
-      });
+      mutateActiveProject(
+        (proj) => {
+          const res = createPersonWithRelations(
+            proj.people,
+            cleanFields,
+            values.fatherId || null,
+            values.motherId || null,
+            values.spouseIds
+          );
+          createdId = res.newPerson.id;
+          return { ...proj, people: res.people };
+        },
+        { actionType: 'member_added', detail: values.fullName }
+      );
       if (createdId) setSelectedPersonId(createdId);
     }
 
@@ -428,25 +475,78 @@ export const App: React.FC = () => {
 
   const handleDeletePerson = (person: Person) => {
     if (!activeProject || !activePermissions.canDeletePerson(activeProject.people, person.id)) return;
-    mutateActiveProject((proj) => ({
-      ...proj,
-      people: deletePerson(proj.people, person.id),
-    }));
+    mutateActiveProject(
+      (proj) => ({
+        ...proj,
+        people: deletePerson(proj.people, person.id),
+      }),
+      { actionType: 'member_deleted', detail: person.fullName }
+    );
     if (selectedPersonId === person.id) setSelectedPersonId(null);
     setModalState({ open: false });
   };
 
   const handleUpdateBookSettings = (nextSettings: BookSettings) => {
-    if (!activePermissions.canEditBookSettings) return;
+    if (!activePermissions.canEditBookSettings || !activeProject) return;
     mutateActiveProject((proj) => ({ ...proj, bookSettings: nextSettings }));
+    if (user?.email && activeProject.cloudId) {
+      if (bookLogTimerRef.current) window.clearTimeout(bookLogTimerRef.current);
+      const snapshotProj: FamilyProject = {
+        ...activeProject,
+        bookSettings: nextSettings,
+        updatedAt: new Date().toISOString(),
+      };
+      bookLogTimerRef.current = window.setTimeout(() => {
+        void logProjectActivity({
+          project: snapshotProj,
+          userId: user.id,
+          userEmail: user.email ?? '',
+          actionType: 'book_updated',
+          summary: buildActivitySummary('book_updated', nextSettings.title),
+          includeSnapshot: true,
+        });
+      }, 3000);
+    }
   };
 
   const handleAddGalleryItem = (item: GalleryItem) => {
     if (!activePermissions.canAddGalleryItem) return;
-    mutateActiveProject((proj) => ({
-      ...proj,
-      gallery: [item, ...(proj.gallery ?? [])],
-    }));
+    mutateActiveProject(
+      (proj) => ({
+        ...proj,
+        gallery: [item, ...(proj.gallery ?? [])],
+      }),
+      { actionType: 'gallery_added', detail: item.title }
+    );
+  };
+
+  const handleRestoreSnapshot = async (entry: ProjectActivityEntry) => {
+    if (!activeProject || !entry.snapshot || (activeProject.accessRole ?? 'owner') !== 'owner') {
+      return;
+    }
+    const restored: FamilyProject = {
+      ...activeProject,
+      name: entry.snapshot.name,
+      description: entry.snapshot.description,
+      people: entry.snapshot.people,
+      gallery: entry.snapshot.gallery,
+      bookSettings: entry.snapshot.bookSettings,
+      updatedAt: new Date().toISOString(),
+    };
+    setProjects((prev) => prev.map((p) => (p.id === activeProject.id ? restored : p)));
+    setSelectedPersonId(null);
+    setHighlightedPathIds(null);
+    if (user?.email && restored.cloudId) {
+      await upsertCloudProjects(user.id, [restored]);
+      await logProjectActivity({
+        project: restored,
+        userId: user.id,
+        userEmail: user.email,
+        actionType: 'snapshot_restored',
+        summary: buildActivitySummary('snapshot_restored', entry.summary),
+        includeSnapshot: true,
+      });
+    }
   };
 
   const handleDeleteGalleryItem = (id: string) => {
@@ -633,6 +733,7 @@ export const App: React.FC = () => {
           setAuthModalOpen(true);
         }}
         onOpenCollaborators={() => setCollaboratorsModalOpen(true)}
+        onOpenActivityLog={() => setActivityLogModalOpen(true)}
         accessRole={activeProject.accessRole ?? 'owner'}
         pendingInviteCount={pendingInvites.length}
       />
@@ -806,6 +907,12 @@ export const App: React.FC = () => {
               }
               setCollaboratorsModalOpen(true);
             }}
+            onOpenActivityLog={(projId) => {
+              if (projId && projId !== activeProject.id) {
+                setActiveProjectId(projId);
+              }
+              setActivityLogModalOpen(true);
+            }}
             canImportCsv={activePermissions.canImportCsv}
           />
         )}
@@ -814,6 +921,8 @@ export const App: React.FC = () => {
       <PersonModal
         {...modalProps}
         people={activeProject.people}
+        userId={user?.id ?? null}
+        userEmail={user?.email ?? null}
         onClose={() => setModalState({ open: false })}
         onSubmit={handleModalSubmit}
         onDelete={
@@ -854,6 +963,18 @@ export const App: React.FC = () => {
         onSyncNow={async () => {
           if (user) await performCloudSync(user.id, user.email);
         }}
+      />
+
+      <ActivityLogModal
+        isOpen={activityLogModalOpen}
+        onClose={() => setActivityLogModalOpen(false)}
+        project={activeProject}
+        isSignedIn={Boolean(user)}
+        onOpenAuth={() => {
+          setForcePasswordChange(false);
+          setAuthModalOpen(true);
+        }}
+        onRestoreSnapshot={handleRestoreSnapshot}
       />
 
       <CollaboratorsModal

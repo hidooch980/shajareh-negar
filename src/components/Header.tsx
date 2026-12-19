@@ -5,6 +5,7 @@ import {
   Cloud,
   FolderKanban,
   GitFork,
+  History,
   Loader2,
   Moon,
   ShieldCheck,
@@ -27,6 +28,7 @@ interface HeaderProps {
   syncStatus: CloudSyncStatus;
   onOpenAuth: () => void;
   onOpenCollaborators: () => void;
+  onOpenActivityLog: () => void;
   accessRole?: ProjectAccessRole;
   pendingInviteCount?: number;
 }
@@ -49,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   syncStatus,
   onOpenAuth,
   onOpenCollaborators,
+  onOpenActivityLog,
   accessRole = 'owner',
   pendingInviteCount = 0,
 }) => {
@@ -66,7 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۵
+                  نسخه ۶
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -97,6 +100,14 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              onClick={onOpenActivityLog}
+              title="تاریخچه تغییرات و گزارش راوی‌ها"
+              className="h-9 sm:h-10 px-2 sm:px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-bold border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-ivory-100 dark:hover:bg-stone-800 transition-colors"
+            >
+              <History className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+              <span className="hidden xl:inline">تاریخچه</span>
+            </button>
             <button
               onClick={onOpenCollaborators}
               title={accessRole === 'owner' ? 'دعوت راوی‌ها و مدیریت دسترسی' : `نقش شما: ${ROLE_META[accessRole].label}`}

@@ -1,8 +1,12 @@
-import { BookSettings, FamilyProject, GalleryItem, Person } from '../types/family';
+import { BookSettings, FamilyProject, GalleryItem, Person, VoiceMemory } from '../types/family';
 
 const STORAGE_KEY = 'shajareh_negar_projects_v1';
 const ACTIVE_KEY = 'shajareh_negar_active_v1';
 const THEME_KEY = 'shajareh_negar_theme_v1';
+
+export const DEFAULT_OPENING_PHRASE = 'به‌نام خداوند جان و خرد';
+export const DEFAULT_OPENING_POEM =
+  'درختِ دوستی بنشان که کامِ دل به بار آرد\nنهالِ مهرِ اجداد است که این خاندان به پا دارد';
 
 export function defaultBookSettings(familyName = 'خاندان ما'): BookSettings {
   return {
@@ -16,13 +20,23 @@ export function defaultBookSettings(familyName = 'خاندان ما'): BookSetti
     coverTheme: 'classic-gold',
     pageSize: 'A4',
     includeCover: true,
+    includeOpeningPage: true,
+    openingPhrase: DEFAULT_OPENING_PHRASE,
+    openingPoem: DEFAULT_OPENING_POEM,
+    headingFont: 'vazirmatn',
+    fontSize: 'md',
+    bioLayout: 'single',
+    duplexGutter: true,
     includePreface: true,
     includeToc: true,
     includeTreeDiagram: true,
+    includeStatsPage: true,
     includeChapters: true,
+    includeMemorialPage: true,
     includeTimeline: true,
     includeGallery: true,
     includeIndex: true,
+    keepsakePagesCount: 2,
     includeQrCode: true,
     qrCodeUrl: 'https://hidooch980.github.io/shajareh-negar/',
   };
@@ -40,6 +54,26 @@ export function createEmptyProject(name = 'شجره‌نامه جدید'): Famil
     gallery: [],
     bookSettings: defaultBookSettings(name),
   };
+}
+
+function parseVoiceMemories(raw: unknown): VoiceMemory[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const list: VoiceMemory[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const v = item as Record<string, unknown>;
+    if (typeof v.id === 'string' && typeof v.title === 'string' && typeof v.audioUrl === 'string') {
+      list.push({
+        id: v.id,
+        title: v.title,
+        audioUrl: v.audioUrl,
+        recordedAt: typeof v.recordedAt === 'string' ? v.recordedAt : new Date().toISOString(),
+        durationSec: typeof v.durationSec === 'number' && Number.isFinite(v.durationSec) ? v.durationSec : undefined,
+        recordedBy: typeof v.recordedBy === 'string' ? v.recordedBy : undefined,
+      });
+    }
+  }
+  return list.length > 0 ? list : undefined;
 }
 
 export function validateProjectPayload(raw: unknown): FamilyProject | null {
@@ -67,6 +101,7 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
       occupation: typeof p.occupation === 'string' ? p.occupation : undefined,
       photo: typeof p.photo === 'string' ? p.photo : undefined,
       biography: typeof p.biography === 'string' ? p.biography : undefined,
+      voiceMemories: parseVoiceMemories(p.voiceMemories),
       parentIds: Array.isArray(p.parentIds)
         ? p.parentIds.filter((x): x is string => typeof x === 'string')
         : [],

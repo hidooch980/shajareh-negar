@@ -324,6 +324,159 @@ export const BookStudio: React.FC<BookStudioProps> = ({
               </div>
             </div>
 
+            {/* Heirloom Typography, Size, Bio Layout & Duplex Gutter */}
+            <div className="pt-2 border-t border-ivory-200 dark:border-stone-800 space-y-3">
+              <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+                صفحه‌آرایی نفیس چاپخانه‌ای
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
+                  فونت تیترهای کتاب
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      ['vazirmatn', 'مدرن وزیرمتن'],
+                      ['lalezar', 'تیتر لاله‌زار'],
+                      ['naskh', 'نسخ سنتی'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => update('headingFont', id)}
+                      className={`py-2 px-1.5 rounded-xl text-[11px] font-bold border transition-colors ${
+                        (settings.headingFont ?? 'vazirmatn') === id
+                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          : 'bg-ivory-50 dark:bg-stone-950 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
+                    اندازه قلم متن
+                  </label>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        ['sm', 'کوچک'],
+                        ['md', 'متوسط'],
+                        ['lg', 'بزرگ'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => update('fontSize', id)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                          (settings.fontSize ?? 'md') === id
+                            ? 'bg-emerald-800 text-white border-emerald-800'
+                            : 'bg-ivory-50 dark:bg-stone-950 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
+                    چیدمان زندگی‌نامه
+                  </label>
+                  <div className="grid grid-cols-2 gap-1">
+                    {(
+                      [
+                        ['single', 'تک‌ستونه'],
+                        ['two-column', 'دوستونه'],
+                      ] as const
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => update('bioLayout', id)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+                          (settings.bioLayout ?? 'single') === id
+                            ? 'bg-emerald-800 text-white border-emerald-800'
+                            : 'bg-ivory-50 dark:bg-stone-950 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <label className="flex items-center justify-between p-2.5 rounded-xl bg-ivory-50 dark:bg-stone-950 border border-ivory-200 dark:border-stone-800 cursor-pointer text-xs">
+                <span className="font-medium text-stone-700 dark:text-stone-200">
+                  حاشیه استاندارد صحافی (چاپ دوطرفه)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.duplexGutter ?? true}
+                  onChange={(e) => update('duplexGutter', e.target.checked)}
+                  className="w-4 h-4 accent-emerald-800 rounded"
+                />
+              </label>
+
+              <div>
+                <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
+                  صفحات «یادگاری و دست‌خط خانواده» آخر کتاب
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([0, 2, 4] as const).map((cnt) => (
+                    <button
+                      key={cnt}
+                      type="button"
+                      onClick={() => update('keepsakePagesCount', cnt)}
+                      className={`py-1.5 rounded-xl text-xs font-bold border transition-colors ${
+                        (settings.keepsakePagesCount ?? 2) === cnt
+                          ? 'bg-emerald-800 text-white border-emerald-800'
+                          : 'bg-ivory-50 dark:bg-stone-950 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                      }`}
+                    >
+                      {cnt === 0 ? 'بدون صفحه' : `${toPersianDigits(cnt)} صفحه`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {(settings.includeOpeningPage ?? true) && (
+                <div className="space-y-2 p-2.5 rounded-xl bg-ivory-50/70 dark:bg-stone-950/70 border border-ivory-200 dark:border-stone-800">
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">
+                      عبارت صفحه آغازین سنتی
+                    </label>
+                    <input
+                      type="text"
+                      value={settings.openingPhrase ?? 'به‌نام خداوند جان و خرد'}
+                      onChange={(e) => update('openingPhrase', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-stone-600 dark:text-stone-300 mb-1">
+                      بیت شعر یا دعای آغازین (اختیاری)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={settings.openingPoem ?? ''}
+                      onChange={(e) => update('openingPoem', e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Page size selector */}
             <div>
               <label className="block text-xs font-bold text-stone-600 dark:text-stone-300 mb-1.5">
@@ -371,10 +524,13 @@ export const BookStudio: React.FC<BookStudioProps> = ({
                 {(
                   [
                     ['includeCover', 'جلد کتاب'],
+                    ['includeOpeningPage', 'صفحه آغازین سنتی (بسم‌الله و شمسه)'],
                     ['includePreface', 'شناسنامه و مقدمه'],
                     ['includeToc', 'فهرست مطالب'],
                     ['includeTreeDiagram', 'نمودار کل شجره‌نامه'],
+                    ['includeStatsPage', 'صفحه آمار و پراکندگی خاندان'],
                     ['includeChapters', 'فصل‌بندی نسل‌ها با عکس و زندگی‌نامه'],
+                    ['includeMemorialPage', 'فصل یادبود درگذشتگان خاندان'],
                     ['includeTimeline', 'خط زمانی خاندان'],
                     ['includeGallery', 'گالری تصاویر خاندان'],
                     ['includeIndex', 'نمایه الفبایی اعضا'],
@@ -390,7 +546,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
                     </span>
                     <input
                       type="checkbox"
-                      checked={Boolean(settings[key])}
+                      checked={settings[key] === undefined ? true : Boolean(settings[key])}
                       onChange={(e) => update(key, e.target.checked as never)}
                       className="w-4 h-4 accent-emerald-800 rounded"
                     />

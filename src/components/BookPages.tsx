@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookSettings, Person, TreeLayout } from '../types/family';
-import { BookPage } from '../utils/bookEngine';
+import { BookPage, getDuplexGutterSide } from '../utils/bookEngine';
 import {
   formatLifespan,
   getInitials,
@@ -8,6 +8,8 @@ import {
 } from '../utils/persian';
 import { getChildrenOf, getFamilyStats, getParentsOf, getSpousesOf } from '../utils/treeOps';
 import { generateQrMatrix } from '../utils/qrCode';
+import { isCloudAudioUrl } from '../utils/voiceMemories';
+import { DEFAULT_OPENING_PHRASE, DEFAULT_OPENING_POEM } from '../utils/storage';
 
 interface BookPagesProps {
   pages: BookPage[];
@@ -16,15 +18,60 @@ interface BookPagesProps {
   layout: TreeLayout;
 }
 
-const PageFooter: React.FC<{ pageNumber: number; title: string }> = ({
+const PageFooter: React.FC<{ pageNumber: number; title: string; duplexGutter?: boolean }> = ({
   pageNumber,
   title,
-}) => (
-  <div className="absolute bottom-6 inset-x-10 flex items-center justify-between text-[11px] text-stone-500 border-t border-stone-200 pt-2">
-    <span className="truncate max-w-[65%]">{title}</span>
-    <span className="font-bold text-stone-700">صفحه {toPersianDigits(pageNumber)}</span>
-  </div>
-);
+  duplexGutter,
+}) => {
+  const gutter = getDuplexGutterSide(pageNumber, duplexGutter);
+  const padClass =
+    gutter === 'odd'
+      ? 'right-14 left-9'
+      : gutter === 'even'
+      ? 'left-14 right-9'
+      : 'inset-x-10';
+  return (
+    <div
+      className={`absolute bottom-6 ${padClass} flex items-center justify-between text-[11px] text-stone-500 border-t border-stone-200 pt-2`}
+    >
+      <span className="truncate max-w-[65%]">{title}</span>
+      <span className="font-bold text-stone-700">صفحه {toPersianDigits(pageNumber)}</span>
+    </div>
+  );
+};
+
+const InlineQrSvg: React.FC<{ text: string; className?: string; fg?: string }> = ({
+  text,
+  className = 'w-20 h-20',
+  fg = '#042A22',
+}) => {
+  const { size, modules } = generateQrMatrix(text);
+  const quiet = 2;
+  const viewSize = size + quiet * 2;
+  return (
+    <svg
+      viewBox={`0 0 ${viewSize} ${viewSize}`}
+      className={`${className} shrink-0 rounded-lg border border-stone-200 bg-white p-1`}
+      shapeRendering="crispEdges"
+    >
+      <rect width={viewSize} height={viewSize} fill="#FFFFFF" />
+      {modules.map((row, r) =>
+        row.map((cell, c) =>
+          cell ? (
+            <rect
+              key={`${r}-${c}`}
+              x={c + quiet}
+              y={r + quiet}
+              width="1"
+              height="1"
+              fill={fg}
+            />
+          ) : null
+        )
+      )}
+    </svg>
+  );
+};
 
 const CoverPage: React.FC<{ settings: BookSettings }> = ({ settings }) => {
   if (settings.coverTheme === 'classic-gold') {
@@ -225,14 +272,101 @@ export const BookPages: React.FC<BookPagesProps> = ({
 }) => {
   const stats = getFamilyStats(people);
   const sizeClass = `size-${settings.pageSize}`;
+  const headingFontClass = `book-heading-${settings.headingFont ?? 'vazirmatn'}`;
+  const bodySizeClass = `book-body-${settings.fontSize ?? 'md'}`;
+  const duplexGutter = settings.duplexGutter ?? true;
+
+  const getGutterClass = (pageNumber: number) => {
+    const side = getDuplexGutterSide(pageNumber, duplexGutter);
+    if (side === 'odd') return 'book-gutter-odd';
+    if (side === 'even') return 'book-gutter-even';
+    return '';
+  };
 
   return (
     <>
       {pages.map((page, idx) => {
         if (page.kind === 'cover') {
           return (
-            <div key={`p-${idx}`} className={`book-page-sheet ${sizeClass} rounded-md`}>
+            <div key={`p-${idx}`} className={`book-page-sheet ${sizeClass} ${headingFontClass} rounded-md`}>
               <CoverPage settings={settings} />
+            </div>
+          );
+        }
+
+        const gutterClass = getGutterClass(page.pageNumber);
+
+        if (page.kind === 'opening') {
+          const phrase = settings.openingPhrase?.trim() || DEFAULT_OPENING_PHRASE;
+          const poem = settings.openingPoem?.trim() ?? DEFAULT_OPENING_POEM;
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12 flex flex-col justify-between bg-[#FCF9F2]`}
+            >
+              {/* Ornate Tazhib Double Border */}
+              <div className="absolute inset-6 border-2 border-[#B89242]/55 pointer-events-none rounded-sm" />
+              <div className="absolute inset-8 border border-[#094335]/30 pointer-events-none rounded-sm" />
+
+              <div className="relative z-10 flex-1 flex flex-col items-center justify-center text-center px-6">
+                {/* Shamseh Medallion SVG */}
+                <svg viewBox="0 0 180 180" className="w-36 h-36 mb-6" aria-hidden="true">
+                  <g transform="translate(90,90)">
+                    {[0, 30, 60, 90, 120, 150].map((deg) => (
+                      <rect
+                        key={deg}
+                        x="-42"
+                        y="-42"
+                        width="84"
+                        height="84"
+                        rx="6"
+                        fill="none"
+                        stroke="#B89242"
+                        strokeWidth="1.2"
+                        opacity="0.7"
+                        transform={`rotate(${deg})`}
+                      />
+                    ))}
+                    <circle r="48" fill="#094335" fillOpacity="0.06" stroke="#094335" strokeWidth="1.4" />
+                    <circle r="38" fill="#FAF3E3" stroke="#B89242" strokeWidth="1.6" />
+                    <circle r="30" fill="none" stroke="#094335" strokeWidth="0.9" strokeDasharray="3 3" />
+                    <text
+                      x="0"
+                      y="6"
+                      textAnchor="middle"
+                      fontSize="16"
+                      fontWeight="800"
+                      fill="#094335"
+                    >
+                      شجره‌نگار
+                    </text>
+                  </g>
+                </svg>
+
+                <h2 className={`${headingFontClass} text-3xl font-black text-[#094335] leading-relaxed`}>
+                  {phrase}
+                </h2>
+
+                <div className="w-32 h-0.5 bg-gradient-to-r from-transparent via-[#B89242] to-transparent my-6" />
+
+                {poem && (
+                  <p className={`${headingFontClass} text-base text-stone-700 leading-9 whitespace-pre-line max-w-md`}>
+                    {poem}
+                  </p>
+                )}
+
+                <div className="mt-10 px-6 py-3 rounded-2xl border border-[#B89242]/45 bg-white/80">
+                  <div className="text-xs text-stone-500">تقدیم به ریشه‌ها و نسل‌های</div>
+                  <div className={`${headingFontClass} text-lg font-extrabold text-[#094335] mt-1`}>
+                    {settings.familyName}
+                  </div>
+                </div>
+              </div>
+
+              <div className="relative z-10 text-center pb-6 text-xs text-stone-500">
+                تدوین و گردآوری: <strong className="text-stone-700">{settings.author}</strong> — سال{' '}
+                {toPersianDigits(settings.publicationYear)}
+              </div>
             </div>
           );
         }
@@ -241,12 +375,12 @@ export const BookPages: React.FC<BookPagesProps> = ({
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-10 sm:p-12 flex flex-col justify-between`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12 flex flex-col justify-between`}
             >
               <div>
                 <div className="border-b-2 border-emerald-900/20 pb-4 mb-8">
                   <p className="text-xs font-bold text-gold-700 mb-1">شناسنامه و پیشگفتار</p>
-                  <h2 className="text-2xl font-black text-emerald-950">
+                  <h2 className={`${headingFontClass} text-2xl font-black text-emerald-950`}>
                     {settings.title}
                   </h2>
                 </div>
@@ -276,41 +410,18 @@ export const BookPages: React.FC<BookPagesProps> = ({
                   </div>
                 </div>
 
-                <h3 className="text-lg font-extrabold text-emerald-950 mb-3">
+                <h3 className={`${headingFontClass} text-lg font-extrabold text-emerald-950 mb-3`}>
                   مقدمه و تقدیم‌نامه
                 </h3>
-                <p className="text-sm text-stone-700 leading-8 whitespace-pre-line text-justify">
+                <p className={`${bodySizeClass} text-stone-700 whitespace-pre-line text-justify`}>
                   {settings.preface || 'تقدیم به تمامی نیاکان و نسل‌های آینده این خاندان.'}
                 </p>
 
                 {settings.includeQrCode && (() => {
                   const qrUrl = settings.qrCodeUrl || 'https://hidooch980.github.io/shajareh-negar/';
-                  const { size, modules } = generateQrMatrix(qrUrl);
-                  const quiet = 2;
-                  const viewSize = size + quiet * 2;
                   return (
                     <div className="mt-8 p-4 rounded-2xl border border-ivory-300 bg-ivory-50/80 flex items-center gap-4">
-                      <svg
-                        viewBox={`0 0 ${viewSize} ${viewSize}`}
-                        className="w-20 h-20 shrink-0 rounded-lg border border-stone-200 bg-white p-1"
-                        shapeRendering="crispEdges"
-                      >
-                        <rect width={viewSize} height={viewSize} fill="#FFFFFF" />
-                        {modules.map((row, r) =>
-                          row.map((cell, c) =>
-                            cell ? (
-                              <rect
-                                key={`${r}-${c}`}
-                                x={c + quiet}
-                                y={r + quiet}
-                                width="1"
-                                height="1"
-                                fill="#042A22"
-                              />
-                            ) : null
-                          )
-                        )}
-                      </svg>
+                      <InlineQrSvg text={qrUrl} className="w-20 h-20" />
                       <div className="min-w-0">
                         <div className="text-xs font-extrabold text-emerald-950">
                           نسخه آنلاین و تعاملی شجره‌نامه
@@ -327,7 +438,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 })()}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
@@ -336,14 +447,14 @@ export const BookPages: React.FC<BookPagesProps> = ({
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-10 sm:p-12`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12`}
             >
               <div className="border-b-2 border-emerald-900/20 pb-4 mb-8">
                 <p className="text-xs font-bold text-gold-700 mb-1">راهنمای کتاب</p>
-                <h2 className="text-2xl font-black text-emerald-950">فهرست مطالب</h2>
+                <h2 className={`${headingFontClass} text-2xl font-black text-emerald-950`}>فهرست مطالب</h2>
               </div>
 
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {page.entries.map((entry, eIdx) => (
                   <div
                     key={eIdx}
@@ -364,7 +475,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 ))}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
@@ -373,31 +484,31 @@ export const BookPages: React.FC<BookPagesProps> = ({
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-8 sm:p-10 flex flex-col`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-8 sm:p-10 flex flex-col`}
             >
               <div className="border-b-2 border-emerald-900/20 pb-3 mb-4">
                 <p className="text-xs font-bold text-gold-700">نمای گرافیکی</p>
-                <h2 className="text-xl font-black text-emerald-950">
+                <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
                   نمودار جامع شجره‌نامه {settings.familyName}
                 </h2>
               </div>
 
-              <div className="flex-1 mb-10 rounded-xl border border-ivory-300 bg-ivory-50/70 p-3 flex items-center justify-center overflow-hidden">
+              <div className="flex-1 rounded-xl border border-ivory-300 bg-ivory-50/70 p-3 flex items-center justify-center overflow-hidden mb-10">
                 {layout.nodes.length === 0 ? (
-                  <p className="text-sm text-stone-500">عضوی برای نمایش وجود ندارد.</p>
+                  <p className="text-sm text-stone-500">عضوی برای نمایش در نمودار ثبت نشده است.</p>
                 ) : (
                   <svg
                     viewBox={`0 0 ${layout.width} ${layout.height}`}
-                    className="w-full h-full max-h-full"
+                    className="w-full h-full max-h-[210mm]"
                     preserveAspectRatio="xMidYMid meet"
                   >
-                    {layout.edges.map((edge) => (
+                    {layout.edges.map((e) => (
                       <path
-                        key={edge.id}
-                        d={edge.path}
+                        key={e.id}
+                        d={e.path}
                         fill="none"
-                        stroke="#8A7650"
-                        strokeWidth="2.5"
+                        stroke="#8C7355"
+                        strokeWidth="2.2"
                       />
                     ))}
                     {layout.spouseLinks.map((s) => (
@@ -408,13 +519,13 @@ export const BookPages: React.FC<BookPagesProps> = ({
                         x2={s.x2}
                         y2={s.y2}
                         stroke="#C49A45"
-                        strokeWidth="3"
-                        strokeDasharray="5 4"
+                        strokeWidth="2.8"
+                        strokeDasharray="6 4"
                       />
                     ))}
                     {layout.nodes.map((n) => {
                       const p = n.person;
-                      const accent = p.gender === 'male' ? '#094335' : '#9B4D5E';
+                      const isMale = p.gender === 'male';
                       return (
                         <g key={p.id}>
                           <rect
@@ -422,32 +533,32 @@ export const BookPages: React.FC<BookPagesProps> = ({
                             y={n.y}
                             width={n.width}
                             height={n.height}
-                            rx="12"
+                            rx="14"
                             fill="#FFFFFF"
-                            stroke={accent}
+                            stroke={isMale ? '#0E6B50' : '#B85050'}
                             strokeWidth="2"
                           />
                           <rect
                             x={n.x}
                             y={n.y}
                             width={n.width}
-                            height="7"
-                            rx="3"
-                            fill={accent}
+                            height="8"
+                            rx="4"
+                            fill={isMale ? '#0E6B50' : '#B85050'}
                           />
                           <text
                             x={n.x + n.width / 2}
                             y={n.y + 42}
                             textAnchor="middle"
                             fontSize="14"
-                            fontWeight="700"
+                            fontWeight="800"
                             fill="#1C1917"
                           >
                             {p.fullName}
                           </text>
                           <text
                             x={n.x + n.width / 2}
-                            y={n.y + 68}
+                            y={n.y + 66}
                             textAnchor="middle"
                             fontSize="11.5"
                             fill="#57534E"
@@ -461,16 +572,145 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 )}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
+            </div>
+          );
+        }
+
+        if (page.kind === 'stats') {
+          const s = page.stats;
+          const livingPct = s.totalMembers > 0 ? Math.round((s.livingCount / s.totalMembers) * 100) : 0;
+          const deceasedPct = s.totalMembers > 0 ? 100 - livingPct : 0;
+          const maxPlaceCount = s.topBirthPlaces[0]?.count ?? 1;
+
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-9 sm:p-11`}
+            >
+              <div className="border-b-2 border-emerald-900/20 pb-3 mb-6">
+                <p className="text-xs font-bold text-gold-700">نمای تحلیلی</p>
+                <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
+                  آمار و پراکندگی خاندان {settings.familyName}
+                </h2>
+              </div>
+
+              {/* KPI Grid */}
+              <div className="grid grid-cols-4 gap-3 mb-6">
+                {[
+                  { label: 'کل اعضای ثبت‌شده', val: s.totalMembers, accent: 'border-emerald-700/40 bg-emerald-50/70 text-emerald-950' },
+                  { label: 'تعداد نسل‌ها', val: s.generationsCount, accent: 'border-gold-500/50 bg-amber-50/70 text-amber-950' },
+                  { label: 'در قید حیات', val: s.livingCount, accent: 'border-teal-600/40 bg-teal-50/70 text-teal-950' },
+                  { label: 'جاودان‌یاد (درگذشته)', val: s.deceasedCount, accent: 'border-stone-400/50 bg-stone-100/80 text-stone-900' },
+                ].map((kpi) => (
+                  <div key={kpi.label} className={`rounded-2xl border p-3 text-center ${kpi.accent}`}>
+                    <div className={`${headingFontClass} text-2xl font-black`}>
+                      {toPersianDigits(kpi.val)}
+                    </div>
+                    <div className="text-[10px] font-bold mt-1 opacity-80">{kpi.label}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Living vs Deceased Proportion Bar */}
+              <div className="rounded-2xl border border-ivory-300 bg-ivory-50/70 p-4 mb-6">
+                <div className="flex items-center justify-between text-xs font-bold text-stone-700 mb-2">
+                  <span>نسبت اعضای در قید حیات و درگذشتگان</span>
+                  <span>
+                    {toPersianDigits(livingPct)}٪ در قید حیات — {toPersianDigits(deceasedPct)}٪ درگذشته
+                  </span>
+                </div>
+                <div className="w-full h-3.5 rounded-full overflow-hidden bg-stone-200 flex">
+                  <div
+                    className="h-full bg-emerald-700"
+                    style={{ width: `${livingPct}%` }}
+                  />
+                  <div
+                    className="h-full bg-amber-600/80"
+                    style={{ width: `${deceasedPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-5">
+                {/* Top Birthplaces */}
+                <div className="rounded-2xl border border-ivory-300 bg-white p-4">
+                  <h3 className={`${headingFontClass} text-sm font-extrabold text-emerald-950 mb-3`}>
+                    پراکندگی زادگاه‌ها و شهرها
+                  </h3>
+                  {s.topBirthPlaces.length === 0 ? (
+                    <p className="text-xs text-stone-500">زادگاهی برای اعضا ثبت نشده است.</p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {s.topBirthPlaces.map((item) => {
+                        const pct = Math.max(12, Math.round((item.count / maxPlaceCount) * 100));
+                        return (
+                          <div key={item.place} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-stone-800">{item.place}</span>
+                              <span className="text-stone-600">
+                                {toPersianDigits(item.count)} نفر
+                              </span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-ivory-200 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-emerald-800"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Oldest Ancestors */}
+                <div className="rounded-2xl border border-ivory-300 bg-white p-4">
+                  <h3 className={`${headingFontClass} text-sm font-extrabold text-emerald-950 mb-3`}>
+                    قدیمی‌ترین نیاکان ثبت‌شده
+                  </h3>
+                  {s.oldestAncestors.length === 0 ? (
+                    <p className="text-xs text-stone-500">تاریخ تولدی برای مقایسه ثبت نشده است.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {s.oldestAncestors.map((anc, i) => (
+                        <div
+                          key={anc.id}
+                          className="flex items-center justify-between gap-2 pb-1.5 border-b border-ivory-200 last:border-0 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="inline-block w-5 text-gold-700 font-extrabold">
+                              {toPersianDigits(i + 1)}.
+                            </span>
+                            <span className="font-bold text-stone-900">{anc.fullName}</span>
+                            {anc.birthPlace && (
+                              <span className="text-[10px] text-stone-500 mr-1.5">
+                                ({anc.birthPlace})
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] font-bold text-emerald-900 shrink-0">
+                            {anc.birthYear}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
 
         if (page.kind === 'chapter') {
+          const isTwoCol = settings.bioLayout === 'two-column';
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-9 sm:p-11`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-9 sm:p-11`}
             >
               <div className="flex items-center justify-between border-b-2 border-emerald-900/20 pb-3 mb-5">
                 <div>
@@ -479,7 +719,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                       فصل‌بندی نسل‌ها
                     </span>
                   )}
-                  <h2 className="text-xl font-black text-emerald-950">
+                  <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
                     {page.chapterTitle}
                   </h2>
                 </div>
@@ -494,6 +734,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                   const spouses = getSpousesOf(people, m);
                   const children = getChildrenOf(people, m.id);
                   const isMale = m.gender === 'male';
+                  const cloudVoice = m.voiceMemories?.find((v) => isCloudAudioUrl(v.audioUrl));
 
                   return (
                     <div
@@ -521,7 +762,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
 
                         <div className="flex-1 min-w-0">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <h3 className="text-base font-extrabold text-stone-900">
+                            <h3 className={`${headingFontClass} text-base font-extrabold text-stone-900`}>
                               {m.fullName}
                               {m.nickname && (
                                 <span className="text-xs font-medium text-gold-700 mr-2">
@@ -565,18 +806,104 @@ export const BookPages: React.FC<BookPagesProps> = ({
                           </div>
 
                           {m.biography && (
-                            <p className="mt-2.5 text-xs text-stone-700 leading-6 text-justify">
+                            <p
+                              className={`mt-2.5 ${bodySizeClass} text-stone-700 text-justify ${
+                                isTwoCol ? 'book-bio-two-col' : ''
+                              }`}
+                            >
                               {m.biography}
                             </p>
                           )}
                         </div>
+
+                        {/* Printable Voice Memory QR Code */}
+                        {cloudVoice && (
+                          <div className="shrink-0 w-24 rounded-xl border border-teal-200 bg-white p-2 text-center">
+                            <InlineQrSvg
+                              text={cloudVoice.audioUrl}
+                              className="w-16 h-16 mx-auto"
+                              fg="#0F766E"
+                            />
+                            <div className="text-[9px] font-extrabold text-teal-900 mt-1 leading-tight">
+                              شنیدن خاطره صوتی
+                            </div>
+                            <div className="text-[8px] text-stone-500 mt-0.5 truncate">
+                              (اسکن کنید)
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
+            </div>
+          );
+        }
+
+        if (page.kind === 'memorial') {
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-9 sm:p-11 bg-[#FAF9F7]`}
+            >
+              <div className="border-b-2 border-stone-400/50 pb-3 mb-5 flex items-baseline justify-between">
+                <div>
+                  <p className="text-xs font-bold text-stone-500">یادشان گرامی و نامشان جاودان</p>
+                  <h2 className={`${headingFontClass} text-xl font-black text-stone-900`}>
+                    فصل یادبود درگذشتگان خاندان
+                  </h2>
+                </div>
+                {page.totalParts > 1 && (
+                  <span className="text-xs text-stone-500">
+                    بخش {toPersianDigits(page.partIndex)} از {toPersianDigits(page.totalParts)}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-xs text-stone-600 italic mb-5 leading-6 border-r-2 border-stone-400 pr-3">
+                در گرامی‌داشت یاد و خاطره عزیزانی که ریشه‌های این خاندان را استوار ساختند و مهر و نام نیکشان در دل نسل‌ها زنده است.
+              </p>
+
+              <div className={`grid gap-3.5 ${settings.pageSize === 'A5' ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                {page.deceased.map((person) => (
+                  <div
+                    key={person.id}
+                    className="rounded-2xl border-2 border-stone-300/90 bg-white p-3.5 relative"
+                  >
+                    <div className="flex items-center gap-3">
+                      {person.photo ? (
+                        <img
+                          src={person.photo}
+                          alt={person.fullName}
+                          className="w-14 h-14 rounded-xl object-cover grayscale border border-stone-300 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-14 rounded-xl bg-stone-100 border border-stone-300 text-stone-700 font-extrabold text-sm flex items-center justify-center shrink-0">
+                          {getInitials(person.fullName)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <h3 className={`${headingFontClass} text-sm font-extrabold text-stone-900 truncate`}>
+                          {person.fullName}
+                        </h3>
+                        <div className="text-xs font-bold text-stone-600 mt-0.5">
+                          {formatLifespan(person.birthDate, person.deathDate, false)}
+                        </div>
+                        <div className="text-[10px] text-stone-500 mt-1 truncate">
+                          {person.birthPlace ? `زادگاه: ${person.birthPlace}` : ''}
+                          {person.birthPlace && person.deathPlace ? ' • ' : ''}
+                          {person.deathPlace ? `آرامگاه: ${person.deathPlace}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
@@ -585,12 +912,12 @@ export const BookPages: React.FC<BookPagesProps> = ({
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-10 sm:p-12`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12`}
             >
               <div className="border-b-2 border-emerald-900/20 pb-3 mb-6 flex items-baseline justify-between">
                 <div>
                   <p className="text-xs font-bold text-gold-700">گاه‌شمار تاریخی</p>
-                  <h2 className="text-xl font-black text-emerald-950">
+                  <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
                     خط زمانی خاندان {settings.familyName}
                   </h2>
                 </div>
@@ -617,7 +944,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 ))}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
@@ -627,12 +954,12 @@ export const BookPages: React.FC<BookPagesProps> = ({
           return (
             <div
               key={`p-${idx}`}
-              className={`book-page-sheet ${sizeClass} rounded-md p-9 sm:p-11`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-9 sm:p-11`}
             >
               <div className="border-b-2 border-emerald-900/20 pb-3 mb-5 flex items-baseline justify-between">
                 <div>
                   <p className="text-xs font-bold text-gold-700">آلبوم یادگاری</p>
-                  <h2 className="text-xl font-black text-emerald-950">
+                  <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
                     گالری تصاویر خاندان
                   </h2>
                 </div>
@@ -680,7 +1007,50 @@ export const BookPages: React.FC<BookPagesProps> = ({
                 ))}
               </div>
 
-              <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
+            </div>
+          );
+        }
+
+        if (page.kind === 'keepsake') {
+          const lineCount = settings.pageSize === 'A5' ? 11 : settings.pageSize === 'B5' ? 14 : 17;
+          return (
+            <div
+              key={`p-${idx}`}
+              className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12 bg-[#FDFBF7] flex flex-col justify-between`}
+            >
+              {/* Subtle corner ornaments */}
+              <div className="absolute inset-5 border border-[#C49A45]/35 pointer-events-none rounded-sm" />
+
+              <div className="relative z-10">
+                <div className="border-b-2 border-[#C49A45]/45 pb-3 mb-6 flex items-baseline justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-gold-700">دفتر یادبود پس از چاپ</p>
+                    <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
+                      یادگاری و دست‌خط اعضای خانواده
+                    </h2>
+                  </div>
+                  <span className="text-xs text-stone-500">
+                    صفحه {toPersianDigits(page.keepsakeIndex)} از {toPersianDigits(page.totalKeepsake)}
+                  </span>
+                </div>
+
+                <div className="space-y-6 mt-6">
+                  {Array.from({ length: lineCount }).map((_, lineIdx) => (
+                    <div
+                      key={lineIdx}
+                      className="border-b border-dashed border-stone-300/90 h-5"
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="relative z-10 mb-10 pt-4 border-t border-[#C49A45]/35 flex items-center justify-between text-xs text-stone-600">
+                <span>نام و امضا: ................................................</span>
+                <span>تاریخ: ....... / ....... / ۱۴....</span>
+              </div>
+
+              <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
             </div>
           );
         }
@@ -689,12 +1059,12 @@ export const BookPages: React.FC<BookPagesProps> = ({
         return (
           <div
             key={`p-${idx}`}
-            className={`book-page-sheet ${sizeClass} rounded-md p-10 sm:p-12`}
+            className={`book-page-sheet ${sizeClass} ${gutterClass} rounded-md p-10 sm:p-12`}
           >
             <div className="border-b-2 border-emerald-900/20 pb-3 mb-6 flex items-baseline justify-between">
               <div>
                 <p className="text-xs font-bold text-gold-700">فهرست راهنما</p>
-                <h2 className="text-xl font-black text-emerald-950">
+                <h2 className={`${headingFontClass} text-xl font-black text-emerald-950`}>
                   نمایه الفبایی اعضا
                 </h2>
               </div>
@@ -728,7 +1098,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
               ))}
             </div>
 
-            <PageFooter pageNumber={page.pageNumber} title={settings.title} />
+            <PageFooter pageNumber={page.pageNumber} title={settings.title} duplexGutter={duplexGutter} />
           </div>
         );
       })}

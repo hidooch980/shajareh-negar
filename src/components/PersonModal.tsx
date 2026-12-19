@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Camera, Heart, Trash2, Upload, Users, X } from 'lucide-react';
-import { Gender, Person } from '../types/family';
+import { Gender, Person, VoiceMemory } from '../types/family';
+import { VoiceMemoryPanel } from './VoiceMemoryPanel';
 import { compressImageFile } from '../utils/imageCompress';
 import { getInitials, persianCompare } from '../utils/persian';
 import { getEligibleParents } from '../utils/treeOps';
@@ -17,6 +18,7 @@ export interface PersonFormValues {
   occupation: string;
   photo?: string;
   biography: string;
+  voiceMemories: VoiceMemory[];
   fatherId: string;
   motherId: string;
   spouseIds: string[];
@@ -38,6 +40,8 @@ interface PersonModalProps {
   onDelete?: () => void;
   canEditStructure?: boolean;
   canEditNarrative?: boolean;
+  userId?: string | null;
+  userEmail?: string | null;
 }
 
 export const PersonModal: React.FC<PersonModalProps> = ({
@@ -56,6 +60,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   onDelete,
   canEditStructure = true,
   canEditNarrative = true,
+  userId = null,
+  userEmail = null,
 }) => {
   const isNarratorOnly = mode === 'edit' && !canEditStructure && canEditNarrative;
   const [fullName, setFullName] = useState('');
@@ -69,6 +75,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [occupation, setOccupation] = useState('');
   const [photo, setPhoto] = useState<string | undefined>(undefined);
   const [biography, setBiography] = useState('');
+  const [voiceMemories, setVoiceMemories] = useState<VoiceMemory[]>([]);
   const [fatherId, setFatherId] = useState('');
   const [motherId, setMotherId] = useState('');
   const [spouseIds, setSpouseIds] = useState<string[]>([]);
@@ -109,6 +116,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setOccupation(initialPerson.occupation ?? '');
       setPhoto(initialPerson.photo);
       setBiography(initialPerson.biography ?? '');
+      setVoiceMemories(initialPerson.voiceMemories ?? []);
 
       const pMap = new Map(people.map((p) => [p.id, p]));
       const existingFather = initialPerson.parentIds.find((id) => pMap.get(id)?.gender === 'male') ?? '';
@@ -128,6 +136,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setOccupation('');
       setPhoto(undefined);
       setBiography('');
+      setVoiceMemories([]);
       setFatherId(defaultFatherId);
       setMotherId(defaultMotherId);
       setSpouseIds(defaultSpouseIds);
@@ -169,6 +178,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       occupation: occupation.trim(),
       photo,
       biography: biography.trim(),
+      voiceMemories,
       fatherId,
       motherId,
       spouseIds,
@@ -502,6 +512,18 @@ export const PersonModal: React.FC<PersonModalProps> = ({
               className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40 leading-relaxed"
             />
           </div>
+
+          {/* Voice Memories Panel (Owner, Editor & Narrator) */}
+          {canEditNarrative && (
+            <VoiceMemoryPanel
+              personId={editingId ?? 'new-member'}
+              personName={fullName}
+              memories={voiceMemories}
+              onChange={setVoiceMemories}
+              userId={userId}
+              userEmail={userEmail}
+            />
+          )}
 
           {/* Footer actions */}
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">

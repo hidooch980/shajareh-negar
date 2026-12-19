@@ -20,6 +20,15 @@ export interface ProjectCollaborator {
   updatedAt: string;
 }
 
+export interface VoiceMemory {
+  id: string;
+  title: string;
+  audioUrl: string;
+  recordedAt: string;
+  durationSec?: number;
+  recordedBy?: string;
+}
+
 export interface Person {
   id: string;
   fullName: string;
@@ -33,6 +42,7 @@ export interface Person {
   occupation?: string;
   photo?: string; // Resized JPEG data URL
   biography?: string;
+  voiceMemories?: VoiceMemory[];
   parentIds: string[];
   spouseIds: string[];
 }
@@ -55,6 +65,11 @@ export type CoverTheme =
 
 export type PageSize = 'A4' | 'A5' | 'B5';
 
+export type BookHeadingFont = 'vazirmatn' | 'lalezar' | 'naskh';
+export type BookFontSize = 'sm' | 'md' | 'lg';
+export type BookBioLayout = 'single' | 'two-column';
+export type KeepsakePagesCount = 0 | 2 | 4;
+
 export interface BookSettings {
   title: string;
   subtitle: string;
@@ -74,6 +89,17 @@ export interface BookSettings {
   includeIndex: boolean;
   includeQrCode: boolean;
   qrCodeUrl: string;
+  // v6 Heirloom Print-Ready Book Studio options (backward-compatible)
+  includeOpeningPage?: boolean;
+  openingPhrase?: string;
+  openingPoem?: string;
+  headingFont?: BookHeadingFont;
+  fontSize?: BookFontSize;
+  bioLayout?: BookBioLayout;
+  duplexGutter?: boolean;
+  includeMemorialPage?: boolean;
+  includeStatsPage?: boolean;
+  keepsakePagesCount?: KeepsakePagesCount;
 }
 
 export interface FamilyProject {

@@ -5,6 +5,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
+  History,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -37,6 +38,7 @@ interface ProjectsManagerProps {
   pendingInvites?: ProjectCollaborator[];
   onAcceptInvite?: (invite: ProjectCollaborator) => Promise<void>;
   onOpenCollaborators?: (projectId?: string) => void;
+  onOpenActivityLog?: (projectId?: string) => void;
   canImportCsv?: boolean;
 }
 
@@ -57,6 +59,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   pendingInvites = [],
   onAcceptInvite,
   onOpenCollaborators,
+  onOpenActivityLog,
   canImportCsv = true,
 }) => {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
@@ -163,6 +166,15 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
             >
               <RefreshCw className={`w-4 h-4 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
               همگام‌سازی
+            </button>
+          )}
+          {onOpenActivityLog && (
+            <button
+              onClick={() => onOpenActivityLog(activeProject?.id)}
+              className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors"
+            >
+              <History className="w-4 h-4" />
+              تاریخچه تغییرات
             </button>
           )}
           <button
