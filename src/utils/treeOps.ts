@@ -416,3 +416,38 @@ export function formatParentNames(people: Person[], person: Person): string | nu
   const sorted = [...parents].sort((a, b) => (a.gender === 'male' ? -1 : b.gender === 'male' ? 1 : 0));
   return sorted.map((p) => p.fullName).join(' و ');
 }
+
+/** People eligible to be selected as children of personId (excludes self, ancestors and excludeIds). */
+export function getEligibleChildren(people: Person[], personId?: string, excludeIds: string[] = []): Person[] {
+  const blocked = new Set<string>(excludeIds);
+  if (personId) {
+    blocked.add(personId);
+    for (const a of getAncestors(people, personId)) blocked.add(a);
+  }
+  return people.filter((p) => !blocked.has(p.id));
+}
+
+/** Make exactly selectedChildIds the children of parentId (same-gender parent replaced, other parent kept). */
+export function syncChildrenLinks(
+  people: Person[],
+  parentId: string,
+  parentGender: Gender,
+  selectedChildIds: string[]
+): Person[] {
+  const map = new Map(people.map((p) => [p.id, p]));
+  const ancestors = getAncestors(people, parentId);
+  const selected = new Set(
+    selectedChildIds.filter((id) => id !== parentId && map.has(id) && !ancestors.has(id))
+  );
+  return people.map((p) => {
+    if (selected.has(p.id)) {
+      if (p.parentIds.includes(parentId)) return p;
+      const kept = p.parentIds.filter((pid) => map.get(pid)?.gender !== parentGender);
+      return { ...p, parentIds: [...kept, parentId] };
+    }
+    if (p.parentIds.includes(parentId)) {
+      return { ...p, parentIds: p.parentIds.filter((pid) => pid !== parentId) };
+    }
+    return p;
+  });
+}

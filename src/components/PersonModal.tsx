@@ -7,7 +7,7 @@ import { VoiceMemoryPanel } from './VoiceMemoryPanel';
 import { PersonSearchSelect } from './PersonSearchSelect';
 import { compressImageFile } from '../utils/imageCompress';
 import { getInitials, persianCompare } from '../utils/persian';
-import { getEligibleParents } from '../utils/treeOps';
+import { getEligibleChildren, getEligibleParents } from '../utils/treeOps';
 
 export interface PersonFormValues {
   fullName: string;
@@ -25,6 +25,7 @@ export interface PersonFormValues {
   fatherId: string;
   motherId: string;
   spouseIds: string[];
+  childIds: string[];
 }
 
 interface PersonModalProps {
@@ -38,6 +39,7 @@ interface PersonModalProps {
   defaultFatherId?: string;
   defaultMotherId?: string;
   defaultSpouseIds?: string[];
+  defaultChildIds?: string[];
   onClose: () => void;
   onSubmit: (values: PersonFormValues) => void;
   onDelete?: () => void;
@@ -58,6 +60,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   defaultFatherId = '',
   defaultMotherId = '',
   defaultSpouseIds = EMPTY_IDS,
+  defaultChildIds = EMPTY_IDS,
   onClose,
   onSubmit,
   onDelete,
@@ -82,6 +85,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [fatherId, setFatherId] = useState('');
   const [motherId, setMotherId] = useState('');
   const [spouseIds, setSpouseIds] = useState<string[]>([]);
+  const [childIds, setChildIds] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState('');
   const [nameError, setNameError] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -105,6 +109,14 @@ export const PersonModal: React.FC<PersonModalProps> = ({
         .filter((p) => p.id !== editingId)
         .sort((a, b) => persianCompare(a.fullName, b.fullName)),
     [people, editingId]
+  );
+
+  const eligibleChildren = useMemo(
+    () =>
+      getEligibleChildren(people, editingId, [fatherId, motherId, ...spouseIds].filter(Boolean)).sort((a, b) =>
+        persianCompare(a.fullName, b.fullName)
+      ),
+    [people, editingId, fatherId, motherId, spouseIds]
   );
 
   const sessionKey = `${mode}:${editingId ?? 'new'}:${title}:${defaultFatherId}:${defaultMotherId}`;
@@ -149,6 +161,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setFatherId(existingFather);
       setMotherId(existingMother);
       setSpouseIds(initialPerson.spouseIds.filter((id) => pMap.has(id)));
+      setChildIds(people.filter((p) => p.parentIds.includes(initialPerson.id)).map((p) => p.id));
     } else {
       setFullName('');
       setNickname('');
@@ -165,6 +178,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setFatherId(defaultFatherId);
       setMotherId(defaultMotherId);
       setSpouseIds([...defaultSpouseIds]);
+      setChildIds([...defaultChildIds]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, sessionKey]);
@@ -208,6 +222,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       fatherId,
       motherId,
       spouseIds,
+      childIds,
     });
   };
 
@@ -447,6 +462,23 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                     allPeople={people}
                     disabled={isNarratorOnly}
                     placeholder="حداقل ۳ حرف از نام همسر را بنویسید..."
+                  />
+                </div>
+              )}
+
+              {(eligibleChildren.length > 0 || childIds.length > 0) && (
+                <div>
+                  <label className="flex items-center gap-1 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                    فرزندان (از اعضای موجود)
+                  </label>
+                  <PersonSearchSelect
+                    mode="multiple"
+                    value={childIds}
+                    onChange={setChildIds}
+                    candidates={eligibleChildren}
+                    allPeople={people}
+                    disabled={isNarratorOnly}
+                    placeholder="حداقل ۳ حرف از نام فرزند را بنویسید..."
                   />
                 </div>
               )}

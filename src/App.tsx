@@ -28,6 +28,7 @@ import {
   createPersonWithRelations,
   deletePerson,
   updatePersonWithRelations,
+  syncChildrenLinks,
 } from './utils/treeOps';
 import { supabase } from './lib/supabase';
 import {
@@ -592,13 +593,18 @@ export const App: React.FC = () => {
       mutateActiveProject(
         (proj) => ({
           ...proj,
-          people: updatePersonWithRelations(
-            proj.people,
+          people: syncChildrenLinks(
+            updatePersonWithRelations(
+              proj.people,
+              modalState.person.id,
+              cleanFields,
+              values.fatherId || null,
+              values.motherId || null,
+              values.spouseIds
+            ),
             modalState.person.id,
-            cleanFields,
-            values.fatherId || null,
-            values.motherId || null,
-            values.spouseIds
+            values.gender,
+            values.childIds
           ),
         }),
         {
@@ -643,7 +649,10 @@ export const App: React.FC = () => {
             values.motherId || null,
             [...new Set([...res.newPerson.spouseIds, ...values.spouseIds])]
           );
-          return { ...proj, people: withExtra };
+          return {
+            ...proj,
+            people: syncChildrenLinks(withExtra, res.newPerson.id, values.gender, values.childIds),
+          };
         },
         { actionType: 'member_added', detail: values.fullName }
       );
@@ -675,7 +684,10 @@ export const App: React.FC = () => {
             values.spouseIds
           );
           createdId = res.newPerson.id;
-          return { ...proj, people: res.people };
+          return {
+            ...proj,
+            people: syncChildrenLinks(res.people, res.newPerson.id, values.gender, values.childIds),
+          };
         },
         { actionType: 'member_added', detail: values.fullName }
       );
@@ -887,6 +899,7 @@ export const App: React.FC = () => {
     let defaultFatherId = '';
     let defaultMotherId = '';
     let defaultSpouseIds: string[] = [];
+    let defaultChildIds: string[] = [];
 
     if (target && modalState.relation === 'child') {
       if (target.gender === 'male') defaultFatherId = target.id;
@@ -900,6 +913,8 @@ export const App: React.FC = () => {
       }
     } else if (target && modalState.relation === 'spouse') {
       defaultSpouseIds = [target.id];
+    } else if (target && modalState.relation === 'parent') {
+      defaultChildIds = [target.id];
     }
 
     return {
@@ -912,6 +927,7 @@ export const App: React.FC = () => {
       defaultFatherId,
       defaultMotherId,
       defaultSpouseIds,
+      defaultChildIds,
       canEditStructure: true,
       canEditNarrative: true,
     };
