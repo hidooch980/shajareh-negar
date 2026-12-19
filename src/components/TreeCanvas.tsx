@@ -362,7 +362,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
               className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold shadow-md transition-colors"
             >
               <Plus className="w-5 h-5" />
-              افزودن نخستین عضو خاندان
+              افزودن اولین عضو خانواده
             </button>
           </div>
         ) : (

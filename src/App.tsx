@@ -10,12 +10,14 @@ import {
   Person,
   ProjectCollaborator,
 } from './types/family';
-import { createSampleProject } from './data/sampleFamily';
 import {
   clearUserStorage,
   createEmptyProject,
   loadActiveProjectId,
   loadProjectsFromStorage,
+  stripSampleData,
+  isSampleProject,
+  createEmptyDefaultProject,
   loadThemePreference,
   saveActiveProjectId,
   saveProjectsToStorage,
@@ -276,7 +278,17 @@ export const App: React.FC = () => {
         await upsertCloudProjects(userId, toUpload);
       }
 
-      const nextProjects = merged.length > 0 ? merged : [createSampleProject()];
+      const removedSample = merged.filter((p) => isSampleProject(p));
+      const cleaned = stripSampleData(merged);
+      for (const sp of removedSample) {
+        const still = cleaned.find((p) => p.id === sp.id);
+        if (still) {
+          void upsertCloudProjects(userId, [still]).catch(() => {});
+        } else {
+          void deleteCloudProject(userId, sp.id).catch(() => {});
+        }
+      }
+      const nextProjects = cleaned.length > 0 ? cleaned : [createEmptyDefaultProject()];
       skipNextAutoSyncRef.current = true;
       setProjects(nextProjects);
       setActiveProjectId((prev) => {
@@ -294,7 +306,7 @@ export const App: React.FC = () => {
       setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
       // If offline on first login with no cached projects, still provide an editable fallback project
       if (projectsRef.current.length === 0) {
-        const fallback = [createSampleProject()];
+        const fallback = [createEmptyDefaultProject()];
         skipNextAutoSyncRef.current = true;
         setProjects(fallback);
         setActiveProjectId(fallback[0].id);
@@ -770,16 +782,6 @@ export const App: React.FC = () => {
     setActiveTab('tree');
   };
 
-  const handleLoadSample = () => {
-    const sample = createSampleProject();
-    sample.id = 'sample_' + Date.now().toString(36);
-    setProjects((prev) => [sample, ...prev]);
-    setActiveProjectId(sample.id);
-    setSelectedPersonId(null);
-    setHighlightedPathIds(null);
-    setActiveTab('tree');
-  };
-
   const handleImportProject = (imported: FamilyProject) => {
     const unique: FamilyProject = {
       ...imported,
@@ -797,7 +799,7 @@ export const App: React.FC = () => {
     if (target?.accessRole && target.accessRole !== 'owner') return;
     setProjects((prev) => {
       const next = prev.filter((p) => p.id !== id);
-      if (next.length === 0) return [createSampleProject()];
+      if (next.length === 0) return [createEmptyDefaultProject()];
       if (activeProjectId === id) {
         setActiveProjectId(next[0].id);
       }
@@ -1171,7 +1173,6 @@ export const App: React.FC = () => {
               setHighlightedPathIds(null);
             }}
             onCreateBlank={handleCreateBlankProject}
-            onLoadSample={handleLoadSample}
             onImportProject={handleImportProject}
             onDeleteProject={handleDeleteProject}
             onCsvImportPeople={(mergedPeople) => {

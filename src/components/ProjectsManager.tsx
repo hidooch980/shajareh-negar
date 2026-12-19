@@ -11,7 +11,6 @@ import {
   History,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Mail,
   Trash2,
   Upload,
@@ -32,7 +31,6 @@ interface ProjectsManagerProps {
   activeProjectId: string;
   onSelectProject: (id: string) => void;
   onCreateBlank: (name: string) => void;
-  onLoadSample: () => void;
   onImportProject: (project: FamilyProject) => void;
   onDeleteProject: (id: string) => void;
   onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
@@ -55,7 +53,6 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   activeProjectId,
   onSelectProject,
   onCreateBlank,
-  onLoadSample,
   onImportProject,
   onDeleteProject,
   onCsvImportPeople,
@@ -365,17 +362,6 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
               onChange={handleImportFile}
               className="hidden"
             />
-            <button
-              type="button"
-              onClick={() => {
-                onLoadSample();
-                setStatusMessage({ type: 'ok', text: 'شجره‌نامه نمونه خاندان سپهری بارگذاری شد.' });
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gold-500/15 text-gold-700 dark:text-gold-400 text-xs font-bold border border-gold-500/30"
-            >
-              <Sparkles className="w-4 h-4" />
-              بارگذاری نمونه آماده
-            </button>
           </div>
         </div>
       </div>

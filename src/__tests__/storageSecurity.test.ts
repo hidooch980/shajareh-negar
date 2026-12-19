@@ -79,6 +79,7 @@ describe('per-user storage isolation, legacy migration & sign-out wipe', () => {
   it('migrates legacy v7.0 global key once into user-scoped storage and removes old global keys', () => {
     const legacyProject = createSampleProject();
     legacyProject.name = 'شجره‌نامه قدیمی نسخه ۷';
+    legacyProject.id = 'proj_legacy_v7';
 
     localStorage.setItem(LEGACY_STORAGE_KEYS[0], JSON.stringify([legacyProject]));
     localStorage.setItem(LEGACY_ACTIVE_KEY, legacyProject.id);

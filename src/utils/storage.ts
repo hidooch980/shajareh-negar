@@ -250,6 +250,56 @@ export function migrateLegacyStorageForUser(userId: string): FamilyProject[] | n
   }
 }
 
+export const SAMPLE_PROJECT_ID = 'sample_sepehri_family';
+const SAMPLE_PERSON_ID_RE = /^p([1-9]|1[0-4])$/;
+
+export function isSampleProject(project: FamilyProject): boolean {
+  return (
+    project.id === SAMPLE_PROJECT_ID ||
+    /^sample_/.test(project.id) ||
+    project.name.includes('(نمونه)')
+  );
+}
+
+export function createEmptyDefaultProject(): FamilyProject {
+  const p = createEmptyProject('شجره‌نامه خانوادگی من');
+  return { ...p, id: 'my-family-tree' };
+}
+
+/**
+ * Removes the old built-in sample family tree. A pure sample project is dropped
+ * entirely; if the user added their own people inside it, only the sample people
+ * are removed and every user-added person is preserved.
+ */
+export function stripSampleData(projects: FamilyProject[]): FamilyProject[] {
+  const out: FamilyProject[] = [];
+  for (const project of projects) {
+    if (!isSampleProject(project)) {
+      out.push(project);
+      continue;
+    }
+    const userPeople = project.people.filter((p) => !SAMPLE_PERSON_ID_RE.test(p.id));
+    if (userPeople.length === 0) continue;
+    const keep = new Set(userPeople.map((p) => p.id));
+    const isSampleName = project.name.includes('(نمونه)');
+    out.push({
+      ...project,
+      name: isSampleName ? 'شجره‌نامه خانوادگی من' : project.name,
+      people: userPeople.map((p) => ({
+        ...p,
+        parentIds: (p.parentIds || []).filter((id) => keep.has(id)),
+        spouseIds: (p.spouseIds || []).filter((id) => keep.has(id)),
+      })),
+      gallery: (project.gallery || []).map((g) => ({
+        ...g,
+        taggedMemberIds: (g.taggedMemberIds || []).filter((id) => keep.has(id)),
+      })),
+      bookSettings: isSampleName ? defaultBookSettings('خاندان ما') : project.bookSettings,
+    });
+  }
+  return out;
+}
+
 export function loadProjectsFromStorage(
   userId: string,
   fallback: FamilyProject[] = []
@@ -258,7 +308,7 @@ export function loadProjectsFromStorage(
   try {
     migrateLegacyStorageForUser(userId);
     const raw = localStorage.getItem(getUserStorageKey(userId));
-    const valid = parseProjectArray(raw);
+    const valid = stripSampleData(parseProjectArray(raw));
     return valid.length > 0 ? valid : fallback;
   } catch {
     return fallback;
