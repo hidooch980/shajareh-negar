@@ -116,8 +116,13 @@ async function main() {
     <color name="colorPrimary">#0F3D2E</color>
     <color name="colorPrimaryDark">#0F3D2E</color>
     <color name="colorAccent">#D8B36A</color>
-    <color name="ic_launcher_background">#0F3D2E</color>
     <color name="splash_background">#0F3D2E</color>
+</resources>
+`;
+
+  const launcherBgXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#0F3D2E</color>
 </resources>
 `;
 
@@ -149,6 +154,7 @@ async function main() {
 
   await Promise.all([
     fs.writeFile(path.join(valuesDir, 'colors.xml'), colorsXml, 'utf8'),
+    fs.writeFile(path.join(valuesDir, 'ic_launcher_background.xml'), launcherBgXml, 'utf8'),
     fs.writeFile(path.join(valuesDir, 'styles.xml'), stylesXml, 'utf8'),
   ]);
 
