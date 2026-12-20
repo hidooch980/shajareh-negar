@@ -1,15 +1,21 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookDown,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Download,
+  GitBranch,
+  Hourglass,
   Image as ImageIcon,
   FileText,
   Layers,
+  MapPin,
+  Palette,
   Printer,
   Sliders,
   Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import { BookSettings, CoverTheme, GalleryItem, PageSize, Person } from '../types/family';
 import { compileBook } from '../utils/bookEngine';
@@ -19,6 +25,9 @@ import { downloadProjectEpub } from '../utils/epubExport';
 import { isNativeAndroidPlatform } from '../utils/nativeAndroid';
 import { toPersianDigits } from '../utils/persian';
 import { BookPages } from './BookPages';
+import { ReportKind, ReportsStudio } from './ReportsStudio';
+
+type StudioMode = 'book' | ReportKind;
 
 interface BookStudioProps {
   people: Person[];
@@ -30,8 +39,8 @@ interface BookStudioProps {
 const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string }[] = [
   {
     id: 'classic-gold',
-    name: 'کلاسیک زرکوب',
-    desc: 'زمردی عمیق با قاب طلایی',
+    name: 'زمردی ایرانی',
+    desc: 'زمردی عمیق با قاب زرکوب',
     swatch: 'bg-[#042A22] border-[#C49A45]',
   },
   {
@@ -42,8 +51,8 @@ const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string
   },
   {
     id: 'lapis-tazhib',
-    name: 'تذهیب لاجوردی',
-    desc: 'آبی لاجوردی اصیل با قاب طلایی',
+    name: 'سلطنتی لاجوردی و طلایی',
+    desc: 'آبی لاجوردی اصیل با تذهیب طلایی',
     swatch: 'bg-[#0E224A] border-[#F3D28B]',
   },
   {
@@ -78,6 +87,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
 
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(360);
+  const [studioMode, setStudioMode] = useState<StudioMode>('book');
   const [mobileSection, setMobileSection] = useState<'preview' | 'settings'>('preview');
   const [viewMode, setViewMode] = useState<'single' | 'all'>('single');
   const [activePageIndex, setActivePageIndex] = useState(0);
@@ -172,6 +182,88 @@ export const BookStudio: React.FC<BookStudioProps> = ({
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
       {/* Dynamic @page rule matching selected paper size */}
       <style>{`@media print { @page { size: ${sizeMeta.mm}; margin: 0; } }`}</style>
+
+      {/* Unified 5-Mode Studio Switcher (hidden on print) */}
+      <div className="no-print mb-4 sm:mb-5">
+        <div className="p-1.5 rounded-2xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-sm flex items-center gap-1.5 overflow-x-auto">
+          {(
+            [
+              { id: 'book', label: 'کتاب خاندان (طراحی جدید)', icon: BookOpen },
+              { id: 'hourglass', label: 'گزارش ساعت‌شنی', icon: Hourglass },
+              { id: 'lineage', label: 'نسب‌نامه خطی', icon: GitBranch },
+              { id: 'geography', label: 'گزارش شهرها و سکونت', icon: MapPin },
+              { id: 'roster', label: 'دفتر یادبود و اعضا', icon: Sparkles },
+            ] as const
+          ).map(({ id, label, icon: Icon }) => {
+            const active = studioMode === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setStudioMode(id)}
+                className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-all shrink-0 ${
+                  active
+                    ? 'bg-gradient-to-l from-emerald-800 to-emerald-900 text-white shadow-sm'
+                    : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-100 dark:hover:bg-stone-800'
+                }`}
+              >
+                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-amber-300' : 'text-emerald-700 dark:text-emerald-400'}`} />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {studioMode !== 'book' ? (
+        <ReportsStudio kind={studioMode} people={people} settings={settings} />
+      ) : (
+        <>
+      {/* 1-Tap Persian Heritage Quick Theme Bar (hidden on print) */}
+      <div className="no-print mb-4 p-3 rounded-2xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 text-xs font-extrabold text-stone-800 dark:text-stone-100">
+          <Palette className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>انتخاب سریع طرح جلد کتاب:</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              {
+                id: 'lapis-tazhib' as CoverTheme,
+                label: 'سلطنتی لاجوردی',
+                dot: 'bg-[#0E224A] border-[#F3D28B]',
+              },
+              {
+                id: 'classic-gold' as CoverTheme,
+                label: 'زمردی ایرانی',
+                dot: 'bg-[#042A22] border-[#D8B36A]',
+              },
+              {
+                id: 'modern-minimal' as CoverTheme,
+                label: 'مدرن مینیمال',
+                dot: 'bg-[#FCFBF9] border-stone-900',
+              },
+            ]
+          ).map((t) => {
+            const selected = settings.coverTheme === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => update('coverTheme', t.id)}
+                className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-[11px] font-extrabold transition-all ${
+                  selected
+                    ? 'border-emerald-700 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 ring-1 ring-emerald-600/40'
+                    : 'border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800'
+                }`}
+              >
+                <span className={`w-3.5 h-3.5 rounded-full border-2 shrink-0 ${t.dot}`} />
+                <span className="truncate">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Top action banner (hidden in print) */}
       <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 sm:mb-6 p-4 rounded-2xl bg-gradient-to-l from-emerald-900 to-emerald-950 text-white shadow-md">
@@ -713,6 +805,8 @@ export const BookStudio: React.FC<BookStudioProps> = ({
           layout={layout}
         />
       </div>
+        </>
+      )}
     </div>
   );
 };

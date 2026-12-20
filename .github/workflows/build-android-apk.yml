@@ -42,10 +42,10 @@ jobs:
           node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Set Android versionCode (21), versionName (9.1.0) & Native Permissions
+      - name: Set Android versionCode (22), versionName (9.2.0) & Native Permissions
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 21/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "9.1.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 22/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "9.2.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -96,10 +96,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v9.1-android"
+          TAG="v9.2-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۹.۱.۰ — چندهمسری، وضعیت فوت/جدایی همسر و تخصیص فرزندان به هر همسر (APK امضاشده)"               --notes "نسخه ۹.۱.۰ امضاشده: پشتیبانی کامل از چندهمسری (ثبت چند همسر فعلی، مرحوم یا جداشده با تاریخ ازدواج و فوت/جدایی)، انتخاب والد دوم (همسر اول، دوم و...) برای هر فرزند با ارث‌بری دقیق نام خانوادگی پدر، نمایش متمایز خطوط ازدواج/فوت/جدایی و چند همسر در نمودار درختی بدون هم‌پوشانی، و نمایش وضعیت همسران در کتاب، فهرست اعضا و خروجی GEDCOM."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۹.۲.۰ — طراحی جدید کتاب خاندان و استودیو گزارش‌های ساعت‌شنی و تخصصی (APK امضاشده)"               --notes "نسخه ۹.۲.۰ امضاشده: طراحی جدید و اصیل استودیو کتاب با ۳ قالب سلطنتی لاجوردی، زمردی ایرانی و مدرن مینیمال (جلد با قاب هندسی و آمار نسل‌ها)، به‌همراه استودیو گزارش‌های تخصصی شامل گزارش ساعت‌شنی اجداد و نوادگان، نسب‌نامه خطی، گزارش جغرافیایی شهرها و محل سکونت، و دفتر یادبود درگذشتگان و اعضای در قید حیات با چاپ و ذخیره PDF."
           fi

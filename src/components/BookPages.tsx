@@ -75,48 +75,167 @@ const InlineQrSvg: React.FC<{ text: string; className?: string; fg?: string }> =
   );
 };
 
-const CoverPage: React.FC<{ settings: BookSettings }> = ({ settings }) => {
-  if (settings.coverTheme === 'classic-gold') {
+function getSolarHijriPrintDate(): string {
+  try {
+    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    }).format(new Date());
+  } catch {
+    return toPersianDigits(new Date().getFullYear());
+  }
+}
+
+const CornerOrnament: React.FC<{ color: string; className?: string }> = ({ color, className = '' }) => (
+  <svg
+    viewBox="0 0 64 64"
+    fill="none"
+    className={`w-12 h-12 pointer-events-none ${className}`}
+    aria-hidden="true"
+  >
+    <path d="M4 4 H56 V10 H10 V56 H4 Z" fill={color} fillOpacity="0.85" />
+    <path d="M16 16 H42 V20 H20 V42 H16 Z" fill={color} fillOpacity="0.45" />
+    <path d="M26 26 L36 26 L26 36 Z" fill={color} fillOpacity="0.7" />
+  </svg>
+);
+
+const FamilyCrestSvg: React.FC<{ initials: string; stroke: string; bg: string; text: string }> = ({
+  initials,
+  stroke,
+  bg,
+  text,
+}) => (
+  <div className="relative w-28 h-28 mx-auto mb-7 flex items-center justify-center">
+    <svg viewBox="0 0 120 120" className="w-full h-full" aria-hidden="true">
+      <polygon
+        points="60,4 76,20 100,20 100,44 116,60 100,76 100,100 76,100 60,116 44,100 20,100 20,76 4,60 20,44 20,20 44,20"
+        fill={bg}
+        stroke={stroke}
+        strokeWidth="2.5"
+      />
+      <circle cx="60" cy="60" r="40" fill="none" stroke={stroke} strokeWidth="1.2" strokeDasharray="3 3" />
+      <circle cx="60" cy="60" r="32" fill="none" stroke={stroke} strokeWidth="1.5" />
+    </svg>
+    <span
+      className="absolute inset-0 flex items-center justify-center font-black text-2xl"
+      style={{ color: text }}
+    >
+      {initials}
+    </span>
+  </div>
+);
+
+interface CoverStats {
+  totalPeople: number;
+  generationCount: number;
+}
+
+const CoverPage: React.FC<{ settings: BookSettings; stats: CoverStats }> = ({ settings, stats }) => {
+  const printDate = getSolarHijriPrintDate();
+  const initials = getInitials(settings.familyName || 'خاندان');
+
+  // 1) سلطنتی لاجوردی و طلایی (Royal Lapis & Gold)
+  if (settings.coverTheme === 'lapis-tazhib') {
     return (
-      <div className="w-full h-full bg-[#042A22] text-[#FDFBF7] p-10 flex flex-col justify-between relative">
-        {/* Double ornamental gold border */}
-        <div className="absolute inset-6 border-2 border-[#C49A45]/80 pointer-events-none" />
-        <div className="absolute inset-8 border border-[#D8B36A]/45 pointer-events-none" />
+      <div className="w-full h-full bg-gradient-to-b from-[#0A1A3A] via-[#0F2754] to-[#081530] text-[#FAF5E8] p-10 flex flex-col justify-between relative overflow-hidden">
+        <div className="absolute inset-5 border-2 border-[#E2BA68]/90 pointer-events-none" />
+        <div className="absolute inset-8 border border-[#F3D28B]/40 pointer-events-none" />
+        <CornerOrnament color="#F3D28B" className="absolute top-6 right-6" />
+        <CornerOrnament color="#F3D28B" className="absolute top-6 left-6 -scale-x-100" />
+        <CornerOrnament color="#F3D28B" className="absolute bottom-6 right-6 -scale-y-100" />
+        <CornerOrnament color="#F3D28B" className="absolute bottom-6 left-6 -scale-x-100 -scale-y-100" />
 
         <div className="relative z-10 text-center pt-10">
-          <div className="inline-block px-5 py-1.5 rounded-full border border-[#D8B36A]/60 text-[#D8B36A] text-xs tracking-wide">
-            یادنامه و تبارنامه خانوادگی
+          <div className="inline-block px-5 py-1.5 rounded-full bg-[#16346D]/80 border border-[#F3D28B]/60 text-[#F3D28B] text-xs font-extrabold tracking-wide">
+            تبارنامه زرین • طراحی سلطنتی لاجوردی
           </div>
         </div>
 
         <div className="relative z-10 text-center px-6">
-          {/* Decorative Crest */}
-          <div className="w-20 h-20 mx-auto mb-8 rotate-45 border-2 border-[#D8B36A] flex items-center justify-center bg-[#094335]">
-            <div className="-rotate-45 text-[#D8B36A] font-black text-2xl">ش</div>
-          </div>
-
-          <h1 className="text-4xl font-black leading-snug text-[#F8E7C0]">
+          <FamilyCrestSvg initials={initials} stroke="#F3D28B" bg="#143166" text="#FFF2CF" />
+          <h1 className="text-4xl font-black text-[#FFF2CF] leading-snug">
             {settings.title || 'شجره‌نامه خانوادگی'}
           </h1>
-          <div className="w-28 h-0.5 bg-gradient-to-r from-transparent via-[#D8B36A] to-transparent mx-auto my-6" />
-          <p className="text-base text-[#E2D4BC] leading-relaxed max-w-md mx-auto">
+          <div className="w-36 h-0.5 bg-gradient-to-r from-transparent via-[#F3D28B] to-transparent mx-auto my-5" />
+          <p className="text-base text-[#D7E2F5] leading-relaxed max-w-md mx-auto">
             {settings.subtitle}
           </p>
-          <div className="mt-8 inline-block px-6 py-2 rounded-xl bg-[#094335] border border-[#C49A45]/50 text-[#D8B36A] text-lg font-bold">
+          <div className="mt-7 inline-block px-7 py-2 rounded-2xl bg-[#FAF5E8] text-[#0E224A] border-2 border-[#E2BA68] text-lg font-black shadow-md">
             {settings.familyName}
+          </div>
+
+          <div className="mt-6 flex items-center justify-center gap-3 text-xs font-bold">
+            <span className="px-3.5 py-1 rounded-full bg-white/10 border border-[#F3D28B]/40 text-[#F3D28B]">
+              {toPersianDigits(stats.totalPeople)} عضو ثبت‌شده
+            </span>
+            <span className="px-3.5 py-1 rounded-full bg-white/10 border border-[#F3D28B]/40 text-[#F3D28B]">
+              {toPersianDigits(stats.generationCount)} نسل
+            </span>
           </div>
         </div>
 
-        <div className="relative z-10 text-center pb-8 text-sm text-[#D8B36A]/90 space-y-1">
-          <div>گردآورنده: {settings.author}</div>
-          <div className="text-xs text-[#E2D4BC]/80">
-            سال تدوین: {toPersianDigits(settings.publicationYear)}
+        <div className="relative z-10 text-center pb-8 text-sm text-[#F3D28B] space-y-1">
+          <div className="font-bold">گردآورنده: {settings.author}</div>
+          <div className="text-xs text-[#D7E2F5]/85">
+            سال تدوین: {toPersianDigits(settings.publicationYear)} • تاریخ چاپ: {printDate}
           </div>
         </div>
       </div>
     );
   }
 
+  // 2) زمردی ایرانی (Persian Emerald Heritage)
+  if (settings.coverTheme === 'classic-gold') {
+    return (
+      <div className="w-full h-full bg-gradient-to-b from-[#042A22] via-[#06382E] to-[#03211B] text-[#FDFBF7] p-10 flex flex-col justify-between relative overflow-hidden">
+        <div className="absolute inset-5 border-2 border-[#C49A45]/85 pointer-events-none" />
+        <div className="absolute inset-8 border border-[#D8B36A]/45 pointer-events-none" />
+        <CornerOrnament color="#D8B36A" className="absolute top-6 right-6" />
+        <CornerOrnament color="#D8B36A" className="absolute top-6 left-6 -scale-x-100" />
+        <CornerOrnament color="#D8B36A" className="absolute bottom-6 right-6 -scale-y-100" />
+        <CornerOrnament color="#D8B36A" className="absolute bottom-6 left-6 -scale-x-100 -scale-y-100" />
+
+        <div className="relative z-10 text-center pt-10">
+          <div className="inline-block px-5 py-1.5 rounded-full bg-[#094335]/80 border border-[#D8B36A]/60 text-[#D8B36A] text-xs font-extrabold tracking-wide">
+            یادنامه و تبارنامه زمردی ایرانی
+          </div>
+        </div>
+
+        <div className="relative z-10 text-center px-6">
+          <FamilyCrestSvg initials={initials} stroke="#D8B36A" bg="#094335" text="#F8E7C0" />
+          <h1 className="text-4xl font-black leading-snug text-[#F8E7C0]">
+            {settings.title || 'شجره‌نامه خانوادگی'}
+          </h1>
+          <div className="w-32 h-0.5 bg-gradient-to-r from-transparent via-[#D8B36A] to-transparent mx-auto my-5" />
+          <p className="text-base text-[#E2D4BC] leading-relaxed max-w-md mx-auto">
+            {settings.subtitle}
+          </p>
+          <div className="mt-7 inline-block px-7 py-2 rounded-2xl bg-[#094335] border-2 border-[#C49A45]/70 text-[#F8E7C0] text-lg font-black shadow-md">
+            {settings.familyName}
+          </div>
+
+          <div className="mt-6 flex items-center justify-center gap-3 text-xs font-bold">
+            <span className="px-3.5 py-1 rounded-full bg-white/10 border border-[#D8B36A]/40 text-[#F8E7C0]">
+              {toPersianDigits(stats.totalPeople)} عضو ثبت‌شده
+            </span>
+            <span className="px-3.5 py-1 rounded-full bg-white/10 border border-[#D8B36A]/40 text-[#F8E7C0]">
+              {toPersianDigits(stats.generationCount)} نسل
+            </span>
+          </div>
+        </div>
+
+        <div className="relative z-10 text-center pb-8 text-sm text-[#D8B36A]/95 space-y-1">
+          <div className="font-bold">گردآورنده: {settings.author}</div>
+          <div className="text-xs text-[#E2D4BC]/85">
+            سال تدوین: {toPersianDigits(settings.publicationYear)} • تاریخ چاپ: {printDate}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Legacy theme: persian-heritage
   if (settings.coverTheme === 'persian-heritage') {
     return (
       <div className="w-full h-full bg-[#FAF3E3] text-[#2C241E] p-10 flex flex-col justify-between relative">
@@ -130,77 +249,33 @@ const CoverPage: React.FC<{ settings: BookSettings }> = ({ settings }) => {
         </div>
 
         <div className="relative z-10 text-center px-6">
-          <div className="w-24 h-24 mx-auto mb-7 rounded-full border-4 border-[#0E6B6B] bg-[#0E6B6B]/10 flex items-center justify-center">
-            <div className="w-16 h-16 rounded-full border border-[#B8503A] flex items-center justify-center text-[#0E6B6B] font-black text-2xl">
-              {getInitials(settings.familyName || 'خاندان')}
-            </div>
-          </div>
-
+          <FamilyCrestSvg initials={initials} stroke="#0E6B6B" bg="#F3E7CC" text="#0E6B6B" />
           <h1 className="text-4xl font-black text-[#0E6B6B] leading-snug">
             {settings.title || 'شجره‌نامه خانوادگی'}
           </h1>
           <p className="mt-5 text-base text-[#5C4938] leading-relaxed max-w-md mx-auto">
             {settings.subtitle}
           </p>
-          <div className="mt-8 inline-block px-7 py-2 rounded-full bg-[#B8503A] text-white font-bold text-base shadow-sm">
+          <div className="mt-7 inline-block px-7 py-2 rounded-full bg-[#B8503A] text-white font-bold text-base shadow-sm">
             {settings.familyName}
+          </div>
+          <div className="mt-5 flex items-center justify-center gap-3 text-xs font-bold text-[#0E6B6B]">
+            <span className="px-3 py-1 rounded-full bg-[#0E6B6B]/10">{toPersianDigits(stats.totalPeople)} عضو</span>
+            <span className="px-3 py-1 rounded-full bg-[#0E6B6B]/10">{toPersianDigits(stats.generationCount)} نسل</span>
           </div>
         </div>
 
         <div className="relative z-10 text-center pb-8 text-sm text-[#4A3B2D] space-y-1">
           <div className="font-bold">گردآورنده: {settings.author}</div>
           <div className="text-xs text-[#7D6550]">
-            تدوین‌شده در سال {toPersianDigits(settings.publicationYear)}
+            سال {toPersianDigits(settings.publicationYear)} • {printDate}
           </div>
         </div>
       </div>
     );
   }
 
-  if (settings.coverTheme === 'lapis-tazhib') {
-    return (
-      <div className="w-full h-full bg-[#0E224A] text-[#FAF5E8] p-10 flex flex-col justify-between relative">
-        <div className="absolute inset-5 border-2 border-[#E2BA68] pointer-events-none" />
-        <div className="absolute inset-8 border border-[#E2BA68]/50 pointer-events-none" />
-        <div className="absolute top-6 right-6 w-10 h-10 border-t-4 border-r-4 border-[#F3D28B]" />
-        <div className="absolute top-6 left-6 w-10 h-10 border-t-4 border-l-4 border-[#F3D28B]" />
-        <div className="absolute bottom-6 right-6 w-10 h-10 border-b-4 border-r-4 border-[#F3D28B]" />
-        <div className="absolute bottom-6 left-6 w-10 h-10 border-b-4 border-l-4 border-[#F3D28B]" />
-
-        <div className="relative z-10 text-center pt-10">
-          <div className="inline-block px-5 py-1.5 rounded-full border border-[#F3D28B]/60 text-[#F3D28B] text-xs font-bold">
-            تبارنامه زرین • تذهیب لاجوردی
-          </div>
-        </div>
-
-        <div className="relative z-10 text-center px-6">
-          <div className="w-24 h-24 mx-auto mb-8 rotate-45 border-2 border-[#F3D28B] bg-[#16346D] flex items-center justify-center shadow-lg">
-            <div className="-rotate-45 text-[#F3D28B] font-black text-2xl">
-              {getInitials(settings.familyName || 'خاندان')}
-            </div>
-          </div>
-          <h1 className="text-4xl font-black text-[#FFF2CF] leading-snug">
-            {settings.title || 'شجره‌نامه خانوادگی'}
-          </h1>
-          <div className="w-32 h-0.5 bg-gradient-to-r from-transparent via-[#F3D28B] to-transparent mx-auto my-6" />
-          <p className="text-base text-[#D7E2F5] leading-relaxed max-w-md mx-auto">
-            {settings.subtitle}
-          </p>
-          <div className="mt-8 inline-block px-6 py-2 rounded-xl bg-[#16346D] border border-[#E2BA68]/60 text-[#F3D28B] text-lg font-bold">
-            {settings.familyName}
-          </div>
-        </div>
-
-        <div className="relative z-10 text-center pb-8 text-sm text-[#F3D28B] space-y-1">
-          <div>گردآورنده: {settings.author}</div>
-          <div className="text-xs text-[#D7E2F5]/80">
-            سال تدوین: {toPersianDigits(settings.publicationYear)}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
+  // Legacy theme: vintage-album
   if (settings.coverTheme === 'vintage-album') {
     return (
       <div className="w-full h-full bg-[#F4ECDD] text-[#3B2A1E] p-12 flex flex-col justify-between relative">
@@ -223,44 +298,56 @@ const CoverPage: React.FC<{ settings: BookSettings }> = ({ settings }) => {
           <p className="mt-5 text-base text-[#5C4433] leading-relaxed max-w-md mx-auto">
             {settings.subtitle}
           </p>
-          <div className="mt-8 inline-block px-6 py-1.5 border-y-2 border-[#8C6A4A] text-[#3B2A1E] font-extrabold text-lg">
+          <div className="mt-7 inline-block px-6 py-1.5 border-y-2 border-[#8C6A4A] text-[#3B2A1E] font-extrabold text-lg">
             {settings.familyName}
           </div>
         </div>
 
-        <div className="relative z-10 text-center pb-8 text-sm text-[#5C4433]">
-          به کوشش: <strong className="text-[#2E1F14]">{settings.author}</strong>
+        <div className="relative z-10 text-center pb-8 text-sm text-[#5C4433] space-y-1">
+          <div>
+            به کوشش: <strong className="text-[#2E1F14]">{settings.author}</strong>
+          </div>
+          <div className="text-xs text-[#7A5E44]">{printDate}</div>
         </div>
       </div>
     );
   }
 
-  // modern-minimal
+  // 3) مدرن مینیمال (Clean Contemporary Editorial)
   return (
-    <div className="w-full h-full bg-white text-stone-900 p-14 flex flex-col justify-between relative">
-      <div className="flex items-center justify-between border-b-2 border-stone-900 pb-4">
-        <span className="text-xs font-bold tracking-wider text-emerald-800">
-          شجره‌نگار • نسخه چاپی
+    <div className="w-full h-full bg-[#FCFBF9] text-stone-900 p-14 flex flex-col justify-between relative">
+      <div className="absolute inset-6 border border-stone-200 pointer-events-none" />
+
+      <div className="relative z-10 flex items-center justify-between border-b-2 border-stone-900 pb-4">
+        <span className="text-xs font-extrabold tracking-wider text-emerald-900">
+          شجره‌نگار • ویرایش مدرن
         </span>
         <span className="text-xs font-semibold text-stone-500">
-          {toPersianDigits(settings.publicationYear)}
+          {printDate}
         </span>
       </div>
 
-      <div className="my-auto py-12">
-        <p className="text-sm font-bold text-emerald-800 mb-3">{settings.familyName}</p>
+      <div className="relative z-10 my-auto py-10">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-stone-100 border border-stone-200 text-xs font-bold text-stone-700 mb-5">
+          <span>{toPersianDigits(stats.totalPeople)} عضو</span>
+          <span>•</span>
+          <span>{toPersianDigits(stats.generationCount)} نسل</span>
+        </div>
+        <p className="text-sm font-extrabold text-emerald-800 mb-3">{settings.familyName}</p>
         <h1 className="text-5xl font-black leading-tight text-stone-900">
           {settings.title || 'شجره‌نامه خانوادگی'}
         </h1>
-        <div className="w-20 h-1.5 bg-emerald-800 my-7" />
+        <div className="w-24 h-1.5 bg-gradient-to-l from-amber-600 to-emerald-800 my-7 rounded-full" />
         <p className="text-lg text-stone-600 leading-relaxed max-w-md">
           {settings.subtitle}
         </p>
       </div>
 
-      <div className="border-t border-stone-200 pt-5 flex items-center justify-between text-sm text-stone-600">
-        <span>گردآورنده: {settings.author}</span>
-        <span className="text-xs text-stone-400">تهیه‌شده با شجره‌نگار</span>
+      <div className="relative z-10 border-t border-stone-200 pt-5 flex items-center justify-between text-sm text-stone-600">
+        <span>گردآورنده: <strong className="text-stone-900">{settings.author}</strong></span>
+        <span className="text-xs text-stone-500">
+          سال تدوین {toPersianDigits(settings.publicationYear)}
+        </span>
       </div>
     </div>
   );
@@ -291,7 +378,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
         if (page.kind === 'cover') {
           return (
             <div key={`p-${idx}`} className={`book-page-sheet ${sizeClass} ${headingFontClass} rounded-md`}>
-              <CoverPage settings={settings} />
+              <CoverPage settings={settings} stats={{ totalPeople: stats.totalMembers, generationCount: stats.generationsCount }} />
             </div>
           );
         }

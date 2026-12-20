@@ -183,6 +183,16 @@
     padding-right: 12mm !important;
   }
 
+  .printable-report-area {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 8mm !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    color: #1c1917 !important;
+  }
+
   .book-page-sheet:last-child {
     page-break-after: auto !important;
     break-after: auto !important;

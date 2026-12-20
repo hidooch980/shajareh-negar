@@ -48,7 +48,7 @@ const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ cl
   { id: 'directory', label: 'فهرست اعضا', shortLabel: 'اعضا', icon: Users },
   { id: 'insights', label: 'آمار و سلامت', shortLabel: 'آمار', icon: BarChart3 },
   { id: 'memories', label: 'خاطرات و خط زمانی', shortLabel: 'خاطرات', icon: Clock },
-  { id: 'book', label: 'استودیو کتاب و PDF', shortLabel: 'کتاب', icon: BookOpen },
+  { id: 'book', label: 'کتاب و گزارش‌ها', shortLabel: 'کتاب و گزارش', icon: BookOpen },
   { id: 'projects', label: 'پروژه‌ها و پشتیبان', shortLabel: 'پروژه‌ها', icon: FolderKanban },
 ];
 
@@ -86,7 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۹.۱
+                  نسخه ۹.۲
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
