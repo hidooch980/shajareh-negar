@@ -9,9 +9,9 @@ import {
 } from '../utils/appUpdater';
 
 describe('appUpdater — semantic versioning & GitHub release parsing', () => {
-  it('exports v9.0.0 and build number 19', () => {
-    expect(APP_VERSION).toBe('9.0.0');
-    expect(APP_BUILD_NUMBER).toBe(19);
+  it('exports v9.0.1 and build number 20', () => {
+    expect(APP_VERSION).toBe('9.0.1');
+    expect(APP_BUILD_NUMBER).toBe(20);
   });
 
   it('parses standard semver and -android suffixed tags cleanly', () => {

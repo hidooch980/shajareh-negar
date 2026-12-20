@@ -68,7 +68,7 @@ import { MemoriesView } from './components/MemoriesView';
 import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
-import { appendWizardChildren } from './utils/surnameInherit';
+import { appendWizardChildren, appendWizardSpouses } from './utils/surnameInherit';
 import { KinshipModal } from './components/KinshipModal';
 import { QuickBatchAddModal } from './components/QuickBatchAddModal';
 import { batchAddChildren, BatchChildRow } from './utils/batchAdd';
@@ -809,19 +809,23 @@ export const App: React.FC = () => {
         (proj) => ({
           ...proj,
           people: appendWizardChildren(
-            syncChildrenLinks(
-              updatePersonWithRelations(
-                proj.people,
+            appendWizardSpouses(
+              syncChildrenLinks(
+                updatePersonWithRelations(
+                  proj.people,
+                  modalState.person.id,
+                  cleanFields,
+                  values.fatherId || null,
+                  values.motherId || null,
+                  values.spouseIds
+                ),
                 modalState.person.id,
-                cleanFields,
-                values.fatherId || null,
-                values.motherId || null,
-                values.spouseIds
+                values.gender,
+                values.childIds
               ),
               modalState.person.id,
-              values.gender,
-              values.childIds
-            ),
+              values.newSpouses
+            ).people,
             modalState.person.id,
             values.newChildren
           ).people,
@@ -876,7 +880,11 @@ export const App: React.FC = () => {
           return {
             ...proj,
             people: appendWizardChildren(
-              syncChildrenLinks(withExtra, res.newPerson.id, values.gender, ensuredChildIds),
+              appendWizardSpouses(
+                syncChildrenLinks(withExtra, res.newPerson.id, values.gender, ensuredChildIds),
+                res.newPerson.id,
+                values.newSpouses
+              ).people,
               res.newPerson.id,
               values.newChildren
             ).people,
@@ -915,7 +923,11 @@ export const App: React.FC = () => {
           return {
             ...proj,
             people: appendWizardChildren(
-              syncChildrenLinks(res.people, res.newPerson.id, values.gender, values.childIds),
+              appendWizardSpouses(
+                syncChildrenLinks(res.people, res.newPerson.id, values.gender, values.childIds),
+                res.newPerson.id,
+                values.newSpouses
+              ).people,
               res.newPerson.id,
               values.newChildren
             ).people,

@@ -134,7 +134,13 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
       placed.add(anchor.id);
 
       const spousesInRow: Person[] = [];
-      for (const sid of anchor.spouseIds) {
+      const spouseCandidates = new Set<string>(anchor.spouseIds);
+      for (const other of rowPeople) {
+        if (other.id !== anchor.id && other.spouseIds.includes(anchor.id)) {
+          spouseCandidates.add(other.id);
+        }
+      }
+      for (const sid of spouseCandidates) {
         if (!placed.has(sid) && rowMap.has(sid)) {
           const sp = rowMap.get(sid)!;
           spousesInRow.push(sp);

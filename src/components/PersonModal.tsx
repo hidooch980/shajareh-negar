@@ -12,6 +12,7 @@ import { getInitials, persianCompare } from '../utils/persian';
 import { getEligibleChildren, getEligibleParents } from '../utils/treeOps';
 import {
   WizardChildDraft,
+  WizardSpouseDraft,
   childSurnameFor,
   composeFullName,
   deriveLastName,
@@ -41,6 +42,7 @@ export interface PersonFormValues {
   motherId: string;
   spouseIds: string[];
   childIds: string[];
+  newSpouses: WizardSpouseDraft[];
   newChildren: WizardChildDraft[];
 }
 
@@ -91,6 +93,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [autoFilledLastName, setAutoFilledLastName] = useState<string | null>(null);
   const [residence, setResidence] = useState('');
   const [step, setStep] = useState(0);
+  const [newSpouses, setNewSpouses] = useState<(WizardSpouseDraft & { key: string })[]>([]);
   const [newChildren, setNewChildren] = useState<(WizardChildDraft & { key: string })[]>([]);
   const fullName = composeFullName(firstName, lastName);
   const [nickname, setNickname] = useState('');
@@ -141,7 +144,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     [people, editingId, fatherId, motherId, spouseIds]
   );
 
-  const sessionKey = `${mode}:${editingId ?? 'new'}:${title}:${defaultFatherId}:${defaultMotherId}`;
+  const sessionKey = `${mode}:${editingId ?? 'new'}:${title}:${defaultFatherId}:${defaultMotherId}:${defaultSpouseIds.join(',')}:${defaultChildIds.join(',')}`;
 
   useEffect(() => {
     if (!isOpen) {
@@ -163,6 +166,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     setPhotoError('');
     setNameError('');
     setStep(0);
+    setNewSpouses([]);
     setNewChildren([]);
 
     if (mode === 'edit' && initialPerson) {
@@ -254,7 +258,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
   const childSurname = childSurnameFor(
     { id: editingId ?? '__new__', fullName, lastName, gender, isAlive, parentIds: [], spouseIds },
-    people
+    people,
+    newSpouses
   );
 
   const doSave = () => {
@@ -271,6 +276,16 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       fullName: composeFullName(firstName, finalLast),
       lastName: finalLast,
       residence: residence.trim(),
+      newSpouses: isNarratorOnly
+        ? []
+        : newSpouses
+            .filter((s) => s.firstName.trim())
+            .map((s) => ({
+              firstName: s.firstName.trim(),
+              lastName: s.lastName?.trim() || undefined,
+              gender: s.gender,
+              birthYear: s.birthYear?.trim() || undefined,
+            })),
       newChildren: isNarratorOnly
         ? []
         : newChildren
@@ -501,12 +516,127 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
           {step === 1 && (
           <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
-            {people.length > 0 ? (
+            {/* Inline add new spouse / husband */}
+            <div className="p-3.5 rounded-2xl bg-rose-50/45 dark:bg-rose-950/20 border border-rose-300/60 dark:border-rose-900/50 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-900 dark:text-rose-300">
+                  <Heart className="w-4 h-4 text-rose-500" />
+                  {gender === 'female' ? 'افزودن شوهر / همسر جدید' : 'افزودن همسر جدید'}
+                </div>
+                <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                  اگر هنوز در شجره‌نامه ثبت نشده است
+                </span>
+              </div>
+              {newSpouses.map((s, idx) => (
+                <div key={s.key} className="space-y-2 p-2.5 rounded-xl bg-white dark:bg-stone-950 border border-rose-200/80 dark:border-stone-800">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                      همسر جدید {toPersianDigits(idx + 1)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="حذف همسر جدید"
+                      onClick={() => setNewSpouses((prev) => prev.filter((x) => x.key !== s.key))}
+                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={s.firstName}
+                      aria-label="نام همسر"
+                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, firstName: e.target.value } : x)))}
+                      placeholder={gender === 'female' ? 'نام شوهر (مثلاً: احمد)' : 'نام همسر (مثلاً: فاطمه)'}
+                      className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                    />
+                    <input
+                      type="text"
+                      value={s.lastName ?? ''}
+                      aria-label="نام خانوادگی همسر"
+                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, lastName: e.target.value } : x)))}
+                      placeholder="نام خانوادگی (اختیاری)"
+                      className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="grid grid-cols-2 gap-1">
+                      {(['male', 'female'] as const).map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          onClick={() => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, gender: g } : x)))}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                            s.gender === g
+                              ? g === 'male' ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-rose-700 text-white border-rose-700'
+                              : 'bg-white dark:bg-stone-950 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                          }`}
+                        >
+                          {g === 'male' ? 'مرد' : 'زن'}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={s.birthYear ?? ''}
+                      aria-label="سال تولد همسر"
+                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, birthYear: e.target.value } : x)))}
+                      placeholder="سال تولد (اختیاری)"
+                      className="flex-1 min-w-[7rem] px-3 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                    />
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                disabled={isNarratorOnly}
+                onClick={() =>
+                  setNewSpouses((prev) => [
+                    ...prev,
+                    {
+                      key: 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+                      firstName: '',
+                      lastName: '',
+                      gender: gender === 'female' ? 'male' : 'female',
+                      birthYear: '',
+                    },
+                  ])
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl border-2 border-dashed border-rose-500/45 text-rose-800 dark:text-rose-300 text-sm font-bold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+              >
+                <Plus className="w-4 h-4" />
+                {newSpouses.length === 0
+                  ? gender === 'female' ? 'افزودن شوهر / همسر جدید' : 'افزودن همسر جدید'
+                  : 'افزودن همسر دیگر'}
+              </button>
+            </div>
+
+            {people.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-800/20 dark:border-emerald-800/40 space-y-3">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
                   <Users className="w-4 h-4" />
-                  مادر و همسر (انتخاب از اعضای موجود)
+                  انتخاب مادر و همسر از اعضای موجود
                 </div>
+                {eligibleSpouses.length > 0 && (
+                  <div>
+                    <label className="flex items-center gap-1 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                      <Heart className="w-3.5 h-3.5 text-rose-500" />
+                      همسر / شوهر (از اعضای موجود — قابل انتخاب چندگانه)
+                    </label>
+                    <PersonSearchSelect
+                      mode="multiple"
+                      value={spouseIds}
+                      onChange={setSpouseIds}
+                      candidates={eligibleSpouses}
+                      allPeople={people}
+                      disabled={isNarratorOnly}
+                      placeholder="نام همسر را بنویسید یا کادر را لمس کنید..."
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
                     مادر (از اعضای موجود)
@@ -519,32 +649,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                     allPeople={people}
                     disabled={isNarratorOnly}
                     emptyLabel="نامشخص / بدون مادر"
-                    placeholder="حداقل ۳ حرف از نام مادر را بنویسید..."
+                    placeholder="نام مادر را بنویسید یا کادر را لمس کنید..."
                   />
                 </div>
-
-              {eligibleSpouses.length > 0 && (
-                <div>
-                  <label className="flex items-center gap-1 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
-                    <Heart className="w-3.5 h-3.5 text-rose-500" />
-                    همسر (از اعضای موجود — قابل انتخاب چندگانه)
-                  </label>
-                  <PersonSearchSelect
-                    mode="multiple"
-                    value={spouseIds}
-                    onChange={setSpouseIds}
-                    candidates={eligibleSpouses}
-                    allPeople={people}
-                    disabled={isNarratorOnly}
-                    placeholder="حداقل ۳ حرف از نام همسر را بنویسید..."
-                  />
-                </div>
-              )}
-
-              
               </div>
-            ) : (
-              <p className="text-xs text-stone-500">هنوز عضو دیگری برای پیوند وجود ندارد؛ «بعدی» را بزنید.</p>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>

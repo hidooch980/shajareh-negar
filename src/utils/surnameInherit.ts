@@ -41,21 +41,77 @@ export function splitFullName(fullName: string, lastNameHint?: string): { firstN
   return { firstName: full, lastName: '' };
 }
 
+export interface WizardSpouseDraft {
+  firstName: string;
+  lastName?: string;
+  gender: Gender;
+  birthYear?: string;
+}
+
 export interface WizardChildDraft {
   name: string;
   gender: Gender;
   birthYear?: string;
 }
 
-/** Surname new children inherit from the parent being saved. */
-export function childSurnameFor(parent: Person, people: Person[]): string {
+/** Surname new children inherit from the parent being saved (including newly drafted husband). */
+export function childSurnameFor(
+  parent: Person,
+  people: Person[],
+  draftSpouses: WizardSpouseDraft[] = []
+): string {
   if (parent.gender === 'female') {
     const husband = parent.spouseIds
       .map((id) => people.find((p) => p.id === id))
       .find((p) => p && p.gender === 'male' && deriveLastName(p));
     if (husband) return deriveLastName(husband);
+    const draftHusband = draftSpouses.find(
+      (s) =>
+        s.firstName.trim() &&
+        s.gender === 'male' &&
+        deriveLastName({ fullName: composeFullName(s.firstName, s.lastName ?? ''), lastName: s.lastName })
+    );
+    if (draftHusband) {
+      return deriveLastName({
+        fullName: composeFullName(draftHusband.firstName, draftHusband.lastName ?? ''),
+        lastName: draftHusband.lastName,
+      });
+    }
   }
   return deriveLastName(parent);
+}
+
+/** Creates new spouses drafted in the wizard and links spouseIds bidirectionally. */
+export function appendWizardSpouses(
+  people: Person[],
+  personId: string,
+  drafts: WizardSpouseDraft[]
+): { people: Person[]; created: Person[] } {
+  const target = people.find((p) => p.id === personId);
+  const rows = drafts.filter((d) => d.firstName.trim());
+  if (!target || rows.length === 0) return { people, created: [] };
+
+  const created = rows.map((d) => {
+    const cleanLast = d.lastName?.trim() || undefined;
+    const fullName = composeFullName(d.firstName, cleanLast ?? '');
+    return createBlankPerson({
+      fullName,
+      lastName: cleanLast || deriveLastName({ fullName, lastName: cleanLast }) || undefined,
+      gender: d.gender === 'female' ? 'female' : 'male',
+      birthDate: d.birthYear?.trim() || undefined,
+      isAlive: true,
+      spouseIds: [target.id],
+    });
+  });
+
+  const createdIds = created.map((c) => c.id);
+  const nextPeople = people.map((p) =>
+    p.id === target.id
+      ? { ...p, spouseIds: [...new Set([...p.spouseIds, ...createdIds])] }
+      : p
+  );
+
+  return { people: [...nextPeople, ...created], created };
 }
 
 /** Creates the new children drafted in the wizard under the saved person (and their single spouse). */
