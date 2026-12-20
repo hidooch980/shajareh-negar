@@ -34,6 +34,7 @@ interface BookStudioProps {
   gallery: GalleryItem[];
   settings: BookSettings;
   onUpdateSettings: (next: BookSettings) => void;
+  onOpenMigrationMap?: () => void;
 }
 
 const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string }[] = [
@@ -81,6 +82,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   gallery,
   settings,
   onUpdateSettings,
+  onOpenMigrationMap,
 }) => {
   const layout = useMemo(() => computeTreeLayout(people), [people]);
   const compiled = useMemo(() => compileBook(people, settings, gallery), [people, settings, gallery]);
@@ -216,7 +218,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
       </div>
 
       {studioMode !== 'book' ? (
-        <ReportsStudio kind={studioMode} people={people} settings={settings} />
+        <ReportsStudio kind={studioMode} people={people} settings={settings} onOpenMigrationMap={onOpenMigrationMap} />
       ) : (
         <>
       {/* 1-Tap Persian Heritage Quick Theme Bar (hidden on print) */}

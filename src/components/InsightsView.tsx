@@ -12,6 +12,7 @@ import {
   Home,
   Info,
   Layers,
+  Map as MapIcon,
   MapPin,
   ShieldAlert,
   Sparkles,
@@ -33,8 +34,9 @@ import {
   SolarReminderEvent,
 } from '../utils/solarReminders';
 import { normalizePersianText } from '../utils/smartSearch';
+import { MigrationMapView } from './MigrationMapView';
 
-export type InsightsSubTab = 'stats' | 'health' | 'reminders' | 'clans';
+export type InsightsSubTab = 'stats' | 'health' | 'reminders' | 'clans' | 'map';
 
 interface InsightsViewProps {
   people: Person[];
@@ -335,6 +337,19 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
               </span>
             )}
           </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('map')}
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+              subTab === 'map'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" />
+            <span>نقشه مهاجرت</span>
+          </button>
         </div>
       </div>
 
@@ -348,6 +363,14 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             پس از افزودن اعضای خانواده در بخش شجره‌نامه یا فهرست اعضا، آمار خاندان و بررسی سلامت به‌طور خودکار اینجا نمایش داده می‌شود.
           </p>
         </div>
+      ) : subTab === 'map' ? (
+        /* ================= TAB 5: GEOGRAPHIC MIGRATION MAP ================= */
+        <MigrationMapView
+          people={people}
+          onJumpToTree={onJumpToTree}
+          onEditPerson={onEditPerson}
+          canEditPerson={canEditPerson}
+        />
       ) : subTab === 'stats' ? (
         /* ================= TAB 1: FAMILY STATS ================= */
         <div className="space-y-4">

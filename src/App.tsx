@@ -1521,6 +1521,10 @@ export const App: React.FC = () => {
             gallery={activeProject.gallery ?? []}
             settings={activeProject.bookSettings}
             onUpdateSettings={handleUpdateBookSettings}
+            onOpenMigrationMap={() => {
+              setInsightsInitialSubTab('map');
+              setActiveTab('insights');
+            }}
           />
         )}
 

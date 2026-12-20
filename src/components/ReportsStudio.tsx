@@ -7,6 +7,7 @@ import {
   GitBranch,
   Heart,
   Hourglass,
+  Map as MapIcon,
   MapPin,
   Printer,
   RotateCcw,
@@ -30,6 +31,7 @@ interface ReportsStudioProps {
   kind: ReportKind;
   people: Person[];
   settings: BookSettings;
+  onOpenMigrationMap?: () => void;
 }
 
 function getPersianToday(): string {
@@ -110,7 +112,7 @@ const MemberAvatar: React.FC<{ person: Person; size?: 'sm' | 'md' | 'lg' }> = ({
   );
 };
 
-export const ReportsStudio: React.FC<ReportsStudioProps> = ({ kind, people, settings }) => {
+export const ReportsStudio: React.FC<ReportsStudioProps> = ({ kind, people, settings, onOpenMigrationMap }) => {
   const defaultFocusId = useMemo(() => {
     if (people.length === 0) return '';
     // Prefer a middle-generation person (has both parent and child) for a great Hourglass default
@@ -652,6 +654,17 @@ export const ReportsStudio: React.FC<ReportsStudioProps> = ({ kind, people, sett
                 </button>
               ))}
             </div>
+
+            {onOpenMigrationMap && (
+              <button
+                type="button"
+                onClick={onOpenMigrationMap}
+                className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold shadow-sm transition"
+              >
+                <MapIcon className="w-4 h-4" />
+                مشاهده روی نقشه
+              </button>
+            )}
 
             <button
               onClick={handlePrintReport}
