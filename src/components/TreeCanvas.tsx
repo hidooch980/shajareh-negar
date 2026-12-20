@@ -20,6 +20,15 @@ import {
 import { Person } from '../types/family';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeTreeLayout } from '../utils/layoutEngine';
+import {
+  clampZoom,
+  computeFitToBounds,
+  computeNodesBounds,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  ViewportState,
+  zoomAroundPoint,
+} from '../utils/treeViewport';
 import { formatParentNames, getFamilyStats, getLineage } from '../utils/treeOps';
 import { FanChartView } from './FanChartView';
 import { formatLifespan, getInitials, toPersianDigits } from '../utils/persian';
@@ -42,6 +51,26 @@ interface TreeCanvasProps {
   permissions?: ProjectPermissions;
 }
 
+interface PointerPoint {
+  x: number;
+  y: number;
+}
+
+interface GestureState {
+  mode: 'idle' | 'pan-pending' | 'pan' | 'pinch';
+  pointerId: number | null;
+  startX: number;
+  startY: number;
+  startViewport: ViewportState;
+  didDrag: boolean;
+  pinchStartDist: number;
+  pinchStartMidX: number;
+  pinchStartMidY: number;
+}
+
+const DRAG_TAP_THRESHOLD_PX = 6;
+const BUTTON_ZOOM_STEP = 1.25;
+
 export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   people,
   selectedId,
@@ -60,18 +89,37 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
 }) => {
   const perms = permissions ?? getProjectPermissions('owner');
   const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.9);
-  const [offset, setOffset] = useState({ x: 40, y: 30 });
+
+  const [viewport, setViewport] = useState<ViewportState>({ scale: 0.9, x: 0, y: 0 });
+  const viewportRef = useRef<ViewportState>(viewport);
   const [isDragging, setIsDragging] = useState(false);
-  const dragStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
-  const pinchRef = useRef<{ dist: number; scale: number } | null>(null);
+
+  const activePointersRef = useRef<Map<number, PointerPoint>>(new Map());
+  const gestureRef = useRef<GestureState>({
+    mode: 'idle',
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    startViewport: { scale: 0.9, x: 0, y: 0 },
+    didDrag: false,
+    pinchStartDist: 1,
+    pinchStartMidX: 0,
+    pinchStartMidY: 0,
+  });
+  const suppressClickUntilRef = useRef<number>(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightLineage, setHighlightLineage] = useState(false);
   const [viewMode, setViewMode] = useState<'tree' | 'fan'>('tree');
   const [exportingCardId, setExportingCardId] = useState<string | null>(null);
 
+  const updateViewport = useCallback((next: ViewportState) => {
+    viewportRef.current = next;
+    setViewport(next);
+  }, []);
+
   const layout = useMemo(() => computeTreeLayout(people), [people]);
+  const nodesBounds = useMemo(() => computeNodesBounds(layout.nodes), [layout.nodes]);
   const stats = useMemo(() => getFamilyStats(people), [people]);
 
   const selectedPerson = useMemo(
@@ -102,17 +150,53 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
 
   const fitToScreen = useCallback(() => {
     const el = containerRef.current;
-    if (!el || layout.nodes.length === 0) return;
+    if (!el || !nodesBounds) return false;
     const rect = el.getBoundingClientRect();
-    const pad = 40;
-    const sx = (rect.width - pad) / layout.width;
-    const sy = (rect.height - pad) / layout.height;
-    const nextScale = Math.max(0.32, Math.min(1.05, Math.min(sx, sy)));
-    const ox = (rect.width - layout.width * nextScale) / 2;
-    const oy = Math.max(20, (rect.height - layout.height * nextScale) / 2);
-    setScale(nextScale);
-    setOffset({ x: ox, y: oy });
-  }, [layout.width, layout.height, layout.nodes.length]);
+    if (rect.width < 20 || rect.height < 20) return false;
+
+    const fitted = computeFitToBounds(nodesBounds, rect.width, rect.height, 36, MIN_ZOOM, 1.15);
+    updateViewport(fitted);
+    return true;
+  }, [nodesBounds, updateViewport]);
+
+  const zoomByFactor = useCallback(
+    (factor: number) => {
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const anchorX = rect.width / 2;
+      const anchorY = rect.height / 2;
+      const next = zoomAroundPoint(
+        viewportRef.current,
+        viewportRef.current.scale * factor,
+        anchorX,
+        anchorY,
+        MIN_ZOOM,
+        MAX_ZOOM
+      );
+      updateViewport(next);
+    },
+    [updateViewport]
+  );
+
+  const resetZoomTo100 = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (nodesBounds) {
+      const centerX = (nodesBounds.minX + nodesBounds.maxX) / 2;
+      const centerY = (nodesBounds.minY + nodesBounds.maxY) / 2;
+      updateViewport({
+        scale: 1,
+        x: rect.width / 2 - centerX,
+        y: rect.height / 2 - centerY,
+      });
+    } else {
+      updateViewport(
+        zoomAroundPoint(viewportRef.current, 1, rect.width / 2, rect.height / 2, MIN_ZOOM, MAX_ZOOM)
+      );
+    }
+  }, [nodesBounds, updateViewport]);
 
   const centerOnPerson = useCallback(
     (personId: string) => {
@@ -120,26 +204,53 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
       const node = layout.nodeMap[personId];
       if (!el || !node) return;
       const rect = el.getBoundingClientRect();
-      const targetScale = Math.max(scale, 0.9);
+      const targetScale = clampZoom(Math.max(viewportRef.current.scale, 0.95), MIN_ZOOM, MAX_ZOOM);
       const cx = node.x + node.width / 2;
       const cy = node.y + node.height / 2;
-      setScale(targetScale);
-      setOffset({
+      updateViewport({
+        scale: targetScale,
         x: rect.width / 2 - cx * targetScale,
         y: rect.height / 2 - cy * targetScale,
       });
     },
-    [layout.nodeMap, scale]
+    [layout.nodeMap, updateViewport]
   );
 
-  // Fit on initial load or when project switches to a different count
-  const hasFittedRef = useRef(false);
+  // Auto-fit when tree mounts, switches project, switches from fan->tree, or container resizes from 0
+  const fitSignature = useMemo(() => {
+    const firstId = people[0]?.id ?? '';
+    return `${projectTitle}::${firstId}::${people.length > 0 ? 1 : 0}::${viewMode}`;
+  }, [projectTitle, people, viewMode]);
+
+  const fittedSignatureRef = useRef<string>('');
+
   useEffect(() => {
-    if (!hasFittedRef.current && layout.nodes.length > 0) {
-      hasFittedRef.current = true;
-      requestAnimationFrame(fitToScreen);
+    if (viewMode !== 'tree' || !nodesBounds) return;
+    if (fittedSignatureRef.current === fitSignature) return;
+
+    const tryFit = () => {
+      if (fitToScreen()) {
+        fittedSignatureRef.current = fitSignature;
+      }
+    };
+
+    const rafId = requestAnimationFrame(tryFit);
+    const el = containerRef.current;
+    let observer: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        if (fittedSignatureRef.current !== fitSignature) {
+          tryFit();
+        }
+      });
+      observer.observe(el);
     }
-  }, [layout.nodes.length, fitToScreen]);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+    };
+  }, [fitSignature, viewMode, nodesBounds, fitToScreen]);
 
   // Handle external focus request (e.g. from Directory)
   useEffect(() => {
@@ -149,74 +260,206 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
     }
   }, [focusRequest, centerOnPerson, onSelect]);
 
-  // Mouse drag handlers
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('[data-person-card="true"]')) return;
-    setIsDragging(true);
-    dragStartRef.current = { x: e.clientX, y: e.clientY, ox: offset.x, oy: offset.y };
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDragging) return;
-    setOffset({
-      x: dragStartRef.current.ox + (e.clientX - dragStartRef.current.x),
-      y: dragStartRef.current.oy + (e.clientY - dragStartRef.current.y),
-    });
-  };
-
-  const handleMouseUp = () => setIsDragging(false);
-
-  // Attach non-passive wheel listener so preventDefault() works without passive-listener errors
+  // Desktop wheel zoom centered around the cursor (non-passive so preventDefault works cleanly)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || viewMode !== 'tree') return;
+
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.09 : 0.92;
-      setScale((prev) => Math.max(0.25, Math.min(2.2, prev * factor)));
+      const rect = el.getBoundingClientRect();
+      const anchorX = e.clientX - rect.left;
+      const anchorY = e.clientY - rect.top;
+      const deltaFactor = Math.exp(-e.deltaY * 0.0016);
+      const clampedFactor = Math.min(1.28, Math.max(0.78, deltaFactor));
+      const next = zoomAroundPoint(
+        viewportRef.current,
+        viewportRef.current.scale * clampedFactor,
+        anchorX,
+        anchorY,
+        MIN_ZOOM,
+        MAX_ZOOM
+      );
+      updateViewport(next);
     };
+
     el.addEventListener('wheel', onNativeWheel, { passive: false });
     return () => el.removeEventListener('wheel', onNativeWheel);
-  }, [viewMode]);
+  }, [viewMode, updateViewport]);
 
-  // Touch drag & pinch zoom
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if ((e.target as HTMLElement).closest('[data-person-card="true"]')) return;
-    if (e.touches.length === 1) {
-      const t = e.touches[0];
-      setIsDragging(true);
-      dragStartRef.current = { x: t.clientX, y: t.clientY, ox: offset.x, oy: offset.y };
-    } else if (e.touches.length === 2) {
-      setIsDragging(false);
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchRef.current = { dist: Math.hypot(dx, dy), scale };
+  // Helper to initialize 2-finger pinch from activePointersRef
+  const beginPinch = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const pts = Array.from(activePointersRef.current.values());
+    if (pts.length < 2) return;
+    const rect = el.getBoundingClientRect();
+    const p1x = pts[0].x - rect.left;
+    const p1y = pts[0].y - rect.top;
+    const p2x = pts[1].x - rect.left;
+    const p2y = pts[1].y - rect.top;
+
+    gestureRef.current = {
+      mode: 'pinch',
+      pointerId: null,
+      startX: 0,
+      startY: 0,
+      startViewport: { ...viewportRef.current },
+      didDrag: true,
+      pinchStartDist: Math.max(10, Math.hypot(p2x - p1x, p2y - p1y)),
+      pinchStartMidX: (p1x + p2x) / 2,
+      pinchStartMidY: (p1y + p2y) / 2,
+    };
+    setIsDragging(true);
+  }, []);
+
+  // Unified Pointer Events: 1-finger/mouse pan + 2-finger pinch-to-zoom & pan
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Only primary mouse button for mouse pointers
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    // Never hijack taps on floating UI buttons/panels
+    if ((e.target as HTMLElement).closest('[data-canvas-ui="true"]')) return;
+
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (activePointersRef.current.size === 1) {
+      gestureRef.current = {
+        mode: 'pan-pending',
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startViewport: { ...viewportRef.current },
+        didDrag: false,
+        pinchStartDist: 1,
+        pinchStartMidX: 0,
+        pinchStartMidY: 0,
+      };
+    } else if (activePointersRef.current.size >= 2) {
+      // Immediately enter pinch-zoom + 2-finger pan even if started on a person card
+      suppressClickUntilRef.current = Date.now() + 300;
+      beginPinch();
     }
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (e.touches.length === 1 && isDragging) {
-      const t = e.touches[0];
-      setOffset({
-        x: dragStartRef.current.ox + (t.clientX - dragStartRef.current.x),
-        y: dragStartRef.current.oy + (t.clientY - dragStartRef.current.y),
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    const g = gestureRef.current;
+
+    if (activePointersRef.current.size >= 2) {
+      if (g.mode !== 'pinch') {
+        beginPinch();
+        return;
+      }
+      const el = containerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const pts = Array.from(activePointersRef.current.values());
+      const p1x = pts[0].x - rect.left;
+      const p1y = pts[0].y - rect.top;
+      const p2x = pts[1].x - rect.left;
+      const p2y = pts[1].y - rect.top;
+
+      const dist = Math.max(10, Math.hypot(p2x - p1x, p2y - p1y));
+      const midX = (p1x + p2x) / 2;
+      const midY = (p1y + p2y) / 2;
+
+      const targetScale = clampZoom(
+        g.startViewport.scale * (dist / g.pinchStartDist),
+        MIN_ZOOM,
+        MAX_ZOOM
+      );
+      const zoomed = zoomAroundPoint(
+        g.startViewport,
+        targetScale,
+        g.pinchStartMidX,
+        g.pinchStartMidY,
+        MIN_ZOOM,
+        MAX_ZOOM
+      );
+      updateViewport({
+        scale: zoomed.scale,
+        x: zoomed.x + (midX - g.pinchStartMidX),
+        y: zoomed.y + (midY - g.pinchStartMidY),
       });
-    } else if (e.touches.length === 2 && pinchRef.current) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      const next = (pinchRef.current.scale * dist) / Math.max(1, pinchRef.current.dist);
-      setScale(Math.max(0.25, Math.min(2.2, next)));
+      return;
+    }
+
+    // 1-pointer pan
+    if (g.mode === 'pan-pending' && g.pointerId === e.pointerId) {
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      if (Math.hypot(dx, dy) >= DRAG_TAP_THRESHOLD_PX) {
+        g.mode = 'pan';
+        g.didDrag = true;
+        setIsDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if capture is unsupported
+        }
+        updateViewport({
+          scale: g.startViewport.scale,
+          x: g.startViewport.x + dx,
+          y: g.startViewport.y + dy,
+        });
+      }
+    } else if (g.mode === 'pan' && g.pointerId === e.pointerId) {
+      const dx = e.clientX - g.startX;
+      const dy = e.clientY - g.startY;
+      updateViewport({
+        scale: g.startViewport.scale,
+        x: g.startViewport.x + dx,
+        y: g.startViewport.y + dy,
+      });
     }
   };
 
-  const handleTouchEnd = () => {
-    setIsDragging(false);
-    pinchRef.current = null;
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    activePointersRef.current.delete(e.pointerId);
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (gestureRef.current.didDrag) {
+      suppressClickUntilRef.current = Date.now() + 260;
+    }
+
+    if (activePointersRef.current.size === 1) {
+      // Smoothly transition from 2-finger pinch back to 1-finger pan without jumping
+      const [remainingId, pt] = Array.from(activePointersRef.current.entries())[0];
+      gestureRef.current = {
+        mode: 'pan',
+        pointerId: remainingId,
+        startX: pt.x,
+        startY: pt.y,
+        startViewport: { ...viewportRef.current },
+        didDrag: true,
+        pinchStartDist: 1,
+        pinchStartMidX: 0,
+        pinchStartMidY: 0,
+      };
+      setIsDragging(true);
+    } else if (activePointersRef.current.size >= 2) {
+      beginPinch();
+    } else {
+      gestureRef.current.mode = 'idle';
+      gestureRef.current.pointerId = null;
+      setIsDragging(false);
+    }
   };
+
+  const zoomPercent = Math.round(viewport.scale * 100);
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-7.5rem)] md:h-[calc(100dvh-4rem)] relative">
+    <div className="flex flex-col h-[calc(100dvh-8.25rem)] min-h-[420px] md:h-[calc(100dvh-4rem)] relative">
       {/* Top toolbar: stats + search + add root */}
       <div className="px-3 sm:px-6 py-2.5 border-b border-ivory-300/70 dark:border-stone-800 bg-ivory-100/70 dark:bg-stone-900/70 flex flex-wrap items-center justify-between gap-2.5">
         {/* Stats chips */}
@@ -341,14 +584,14 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
           )}
 
           {perms.canAddRootPerson && (
-          <button
-            onClick={onAddRootPerson}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">افزودن عضو</span>
-            <span className="sm:hidden">عضو جدید</span>
-          </button>
+            <button
+              onClick={onAddRootPerson}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">افزودن عضو</span>
+              <span className="sm:hidden">عضو جدید</span>
+            </button>
           )}
         </div>
       </div>
@@ -362,348 +605,409 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
           onEditPerson={onEditPerson}
         />
       ) : (
-      /* Interactive Canvas */
-      <div
-        ref={containerRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
-        className={`flex-1 relative overflow-hidden tree-canvas-bg select-none touch-none ${
-          isDragging ? 'cursor-grabbing' : 'cursor-grab'
-        }`}
-      >
-        {people.length === 0 ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mb-4">
-              <Users className="w-8 h-8" />
+        /* Interactive Tree Canvas */
+        <div
+          ref={containerRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUpOrCancel}
+          onPointerCancel={handlePointerUpOrCancel}
+          onClick={() => {
+            if (Date.now() < suppressClickUntilRef.current) return;
+            if (selectedId) {
+              onSelect(null);
+              setHighlightLineage(false);
+            }
+          }}
+          style={{ touchAction: 'none' }}
+          className={`flex-1 min-h-0 relative overflow-hidden tree-canvas-bg select-none touch-none ${
+            isDragging ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
+          {people.length === 0 ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-400 flex items-center justify-center mb-4">
+                <Users className="w-8 h-8" />
+              </div>
+              <h2 className="text-lg font-bold text-stone-800 dark:text-stone-100 mb-2">
+                این شجره‌نامه هنوز عضوی ندارد
+              </h2>
+              <p className="text-sm text-stone-500 dark:text-stone-400 max-w-md mb-5">
+                نخستین عضو خاندان (مثلاً پدربزرگ یا بزرگ خانواده) را اضافه کنید و سپس همسر و فرزندان را به او متصل نمایید.
+              </p>
+              <button
+                data-canvas-ui="true"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={onAddRootPerson}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold shadow-md transition-colors"
+              >
+                <Plus className="w-5 h-5" />
+                افزودن اولین عضو خانواده
+              </button>
             </div>
-            <h2 className="text-lg font-bold text-stone-800 dark:text-stone-100 mb-2">
-              این شجره‌نامه هنوز عضوی ندارد
-            </h2>
-            <p className="text-sm text-stone-500 dark:text-stone-400 max-w-md mb-5">
-              نخستین عضو خاندان (مثلاً پدربزرگ یا بزرگ خانواده) را اضافه کنید و سپس همسر و فرزندان را به او متصل نمایید.
-            </p>
-            <button
-              onClick={onAddRootPerson}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-semibold shadow-md transition-colors"
+          ) : (
+            <div
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
+                transformOrigin: '0 0',
+                width: layout.width,
+                height: layout.height,
+                willChange: isDragging ? 'transform' : undefined,
+              }}
             >
-              <Plus className="w-5 h-5" />
-              افزودن اولین عضو خانواده
-            </button>
-          </div>
-        ) : (
-          <div
-            style={{
-              transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})`,
-              transformOrigin: '0 0',
-              width: layout.width,
-              height: layout.height,
-            }}
-            className="relative"
-          >
-            {/* SVG Connections Layer */}
-            <svg
-              width={layout.width}
-              height={layout.height}
-              className="absolute inset-0 pointer-events-none overflow-visible"
-            >
-              {/* Parent-Child curved connectors */}
-              {layout.edges.map((edge) => {
-                const isHighlighted =
-                  lineageSet &&
-                  lineageSet.has(edge.childId) &&
-                  edge.fromIds.some((id) => lineageSet.has(id));
-                const isDimmed = lineageSet && !isHighlighted;
-                return (
-                  <path
-                    key={edge.id}
-                    d={edge.path}
-                    fill="none"
-                    stroke={isHighlighted ? '#059669' : '#A67C2E'}
-                    strokeWidth={isHighlighted ? 3 : 2}
-                    strokeLinecap="round"
-                    opacity={isDimmed ? 0.16 : 0.72}
-                  />
-                );
-              })}
-
-              {/* Spouse connectors */}
-              {layout.spouseLinks.map((link) => {
-                const isDimmed =
-                  lineageSet &&
-                  !lineageSet.has(link.personAId) &&
-                  !lineageSet.has(link.personBId);
-                return (
-                  <g key={link.id} opacity={isDimmed ? 0.18 : 0.9}>
-                    <line
-                      x1={link.x1}
-                      y1={link.y1}
-                      x2={link.x2}
-                      y2={link.y2}
-                      stroke="#C49A45"
-                      strokeWidth="2.5"
-                      strokeDasharray="5 4"
+              {/* SVG Connections Layer */}
+              <svg
+                width={layout.width}
+                height={layout.height}
+                className="absolute inset-0 pointer-events-none overflow-visible"
+              >
+                {/* Parent-Child orthogonal rounded-elbow connectors */}
+                {layout.edges.map((edge) => {
+                  const isHighlighted =
+                    lineageSet &&
+                    lineageSet.has(edge.childId) &&
+                    edge.fromIds.some((id) => lineageSet.has(id));
+                  const isDimmed = lineageSet && !isHighlighted;
+                  return (
+                    <path
+                      key={edge.id}
+                      d={edge.path}
+                      fill="none"
+                      stroke={isHighlighted ? '#059669' : '#A67C2E'}
+                      strokeWidth={isHighlighted ? 3 : 2.2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={isDimmed ? 0.16 : 0.78}
                     />
-                    <circle
-                      cx={(link.x1 + link.x2) / 2}
-                      cy={(link.y1 + link.y2) / 2}
-                      r="5"
-                      fill="#FDFBF7"
-                      stroke="#C49A45"
-                      strokeWidth="2"
-                    />
-                  </g>
-                );
-              })}
-            </svg>
+                  );
+                })}
 
-            {/* Person Cards Layer */}
-            {layout.nodes.map((node) => {
-              const p = node.person;
-              const isSelected = p.id === selectedId;
-              const isDimmed = lineageSet ? !lineageSet.has(p.id) : false;
-              const isMale = p.gender === 'male';
-
-              return (
-                <div
-                  key={p.id}
-                  data-person-card="true"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelect(p.id);
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    if (perms.canOpenPersonEditor(people, p.id)) {
-                      onEditPerson(p);
-                    }
-                  }}
-                  style={{
-                    left: node.x,
-                    top: node.y,
-                    width: node.width,
-                    height: node.height,
-                  }}
-                  className={`absolute rounded-2xl border transition-all cursor-pointer select-none overflow-hidden bg-white dark:bg-stone-900 ${
-                    isSelected
-                      ? 'ring-2 ring-gold-500 border-emerald-700 dark:border-gold-400 shadow-xl scale-[1.03] z-20'
-                      : 'border-ivory-300 dark:border-stone-700 shadow-sm hover:shadow-md hover:border-emerald-700/50 z-10'
-                  } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
-                >
-                  {/* Top gender accent bar */}
-                  <div
-                    className={`h-1.5 w-full ${
-                      isMale
-                        ? 'bg-gradient-to-l from-emerald-700 to-emerald-900'
-                        : 'bg-gradient-to-l from-rose-600 to-amber-600'
-                    }`}
-                  />
-
-                  <div className="p-2.5 flex items-center gap-2.5 h-[calc(100%-6px)]">
-                    {/* Avatar */}
-                    {p.photo ? (
-                      <img
-                        src={p.photo}
-                        alt={p.fullName}
-                        className="w-12 h-12 rounded-xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0"
+                {/* Spouse connectors */}
+                {layout.spouseLinks.map((link) => {
+                  const isDimmed =
+                    lineageSet &&
+                    !lineageSet.has(link.personAId) &&
+                    !lineageSet.has(link.personBId);
+                  const midX = (link.x1 + link.x2) / 2;
+                  const midY = (link.y1 + link.y2) / 2;
+                  return (
+                    <g key={link.id} opacity={isDimmed ? 0.18 : 0.92}>
+                      <line
+                        x1={link.x1}
+                        y1={link.y1}
+                        x2={link.x2}
+                        y2={link.y2}
+                        stroke="#C49A45"
+                        strokeWidth="2.5"
                       />
-                    ) : (
-                      <div
-                        className={`w-12 h-12 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 border ${
-                          isMale
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                            : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                        }`}
-                      >
-                        {getInitials(p.fullName)}
-                      </div>
-                    )}
+                      <circle
+                        cx={midX}
+                        cy={midY}
+                        r="6"
+                        fill="#FDFBF7"
+                        stroke="#C49A45"
+                        strokeWidth="2"
+                      />
+                      <circle cx={midX} cy={midY} r="2.2" fill="#E11D48" />
+                    </g>
+                  );
+                })}
+              </svg>
 
-                    {/* Text */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <h3 className="text-[13px] font-bold text-stone-900 dark:text-stone-100 truncate">
-                          {p.fullName}
-                        </h3>
-                        <span
-                          title={p.isAlive ? 'در قید حیات' : 'درگذشته'}
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            p.isAlive ? 'bg-emerald-500' : 'bg-stone-400'
-                          }`}
+              {/* Person Cards Layer */}
+              {layout.nodes.map((node) => {
+                const p = node.person;
+                const isSelected = p.id === selectedId;
+                const isDimmed = lineageSet ? !lineageSet.has(p.id) : false;
+                const isMale = p.gender === 'male';
+
+                return (
+                  <div
+                    key={p.id}
+                    dir="rtl"
+                    data-person-card="true"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (Date.now() < suppressClickUntilRef.current) return;
+                      onSelect(p.id);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      if (perms.canOpenPersonEditor(people, p.id)) {
+                        onEditPerson(p);
+                      }
+                    }}
+                    style={{
+                      left: node.x,
+                      top: node.y,
+                      width: node.width,
+                      height: node.height,
+                    }}
+                    className={`absolute rounded-2xl border transition-shadow cursor-pointer select-none overflow-hidden bg-white dark:bg-stone-900 ${
+                      isSelected
+                        ? 'ring-2 ring-gold-500 border-emerald-700 dark:border-gold-400 shadow-xl z-20'
+                        : 'border-ivory-300 dark:border-stone-700 shadow-sm hover:shadow-md hover:border-emerald-700/50 z-10'
+                    } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
+                  >
+                    {/* Top gender accent bar */}
+                    <div
+                      className={`h-1.5 w-full ${
+                        isMale
+                          ? 'bg-gradient-to-l from-emerald-700 to-emerald-900'
+                          : 'bg-gradient-to-l from-rose-600 to-amber-600'
+                      }`}
+                    />
+
+                    <div className="p-2.5 flex items-center gap-2.5 h-[calc(100%-6px)]">
+                      {/* Avatar */}
+                      {p.photo ? (
+                        <img
+                          src={p.photo}
+                          alt={p.fullName}
+                          draggable={false}
+                          className="w-12 h-12 rounded-xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0 pointer-events-none"
                         />
-                      </div>
-                      {p.nickname && (
-                        <p className="text-[11px] text-gold-700 dark:text-gold-400 truncate mt-0.5">
-                          {p.nickname}
-                        </p>
+                      ) : (
+                        <div
+                          className={`w-12 h-12 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 border ${
+                            isMale
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                          }`}
+                        >
+                          {getInitials(p.fullName)}
+                        </div>
                       )}
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
-                        {formatLifespan(p.birthDate, p.deathDate, p.isAlive)}
-                      </p>
+
+                      {/* Text */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <h3 className="text-[13px] font-bold text-stone-900 dark:text-stone-100 truncate">
+                            {p.fullName}
+                          </h3>
+                          <span
+                            title={p.isAlive ? 'در قید حیات' : 'درگذشته'}
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              p.isAlive ? 'bg-emerald-500' : 'bg-stone-400'
+                            }`}
+                          />
+                        </div>
+                        {p.nickname && (
+                          <p className="text-[11px] text-gold-700 dark:text-gold-400 truncate mt-0.5">
+                            {p.nickname}
+                          </p>
+                        )}
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
+                          {formatLifespan(p.birthDate, p.deathDate, p.isAlive)}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Highlighted Kinship Path Banner */}
-        {highlightedPathIds && highlightedPathIds.length > 0 && (
-          <div className="absolute top-3 right-3 left-3 sm:left-auto z-20 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-emerald-900 text-white text-xs font-bold shadow-lg">
-            <span>مسیر نسبت فامیلی روی نمودار نمایش داده شد ({toPersianDigits(highlightedPathIds.length)} عضو)</span>
-            <button
-              onClick={onClearHighlightedPath}
-              className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0"
-            >
-              نمایش همه
-            </button>
-          </div>
-        )}
-
-        {/* Zoom controls */}
-        {people.length > 0 && (
-          <div className="absolute left-3 bottom-3 z-20 flex flex-col gap-1.5 bg-white/95 dark:bg-stone-900/95 backdrop-blur border border-ivory-300 dark:border-stone-700 p-1.5 rounded-2xl shadow-md">
-            <button
-              onClick={() => setScale((s) => Math.min(2.2, s * 1.18))}
-              title="بزرگ‌نمایی"
-              className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setScale((s) => Math.max(0.25, s * 0.85))}
-              title="کوچک‌نمایی"
-              className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              onClick={fitToScreen}
-              title="نمایش کامل نمودار"
-              className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200"
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Selected Person Quick Action Bar */}
-        {selectedPerson && (
-          <div className="absolute bottom-3 right-3 left-16 sm:left-auto sm:max-w-xl z-20 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border border-gold-500/40 rounded-2xl shadow-xl p-3">
-            <div className="flex items-center justify-between gap-2 mb-2.5 pb-2 border-b border-ivory-200 dark:border-stone-800">
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
-                  {selectedPerson.fullName}
-                </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {formatParentNames(people, selectedPerson)
-                    ? `فرزند ${formatParentNames(people, selectedPerson)}`
-                    : selectedPerson.occupation || formatLifespan(selectedPerson.birthDate, selectedPerson.deathDate, selectedPerson.isAlive)}
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  onSelect(null);
-                  setHighlightLineage(false);
-                }}
-                className="p-1 rounded-lg hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-400"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                );
+              })}
             </div>
+          )}
 
-            <div className="flex flex-wrap gap-1.5">
-              {perms.canOpenPersonEditor(people, selectedPerson.id) && (
-                <button
-                  onClick={() => onEditPerson(selectedPerson)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  {perms.canEditPersonStructure(people, selectedPerson.id)
-                    ? 'ویرایش پرونده'
-                    : 'ویرایش خاطرات'}
-                </button>
-              )}
-              {perms.canAddRelativeTo(people, selectedPerson.id, 'child') && (
-                <button
-                  onClick={() => onAddRelative(selectedPerson.id, 'child')}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
-                >
-                  <Baby className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                  افزودن فرزند
-                </button>
-              )}
-              {perms.canAddRelativeTo(people, selectedPerson.id, 'spouse') && (
-                <button
-                  onClick={() => onAddRelative(selectedPerson.id, 'spouse')}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
-                >
-                  <Heart className="w-3.5 h-3.5 text-rose-500" />
-                  افزودن همسر
-                </button>
-              )}
-              {selectedPerson.parentIds.length < 2 &&
-                perms.canAddRelativeTo(people, selectedPerson.id, 'parent') && (
-                  <button
-                    onClick={() => onAddRelative(selectedPerson.id, 'parent')}
-                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
-                  >
-                    <UserPlus className="w-3.5 h-3.5 text-gold-600" />
-                    افزودن والد
-                  </button>
-                )}
+          {/* Highlighted Kinship Path Banner */}
+          {highlightedPathIds && highlightedPathIds.length > 0 && (
+            <div
+              data-canvas-ui="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute top-3 right-3 left-3 sm:left-auto z-20 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-emerald-900 text-white text-xs font-bold shadow-lg"
+            >
+              <span>
+                مسیر نسبت فامیلی روی نمودار نمایش داده شد ({toPersianDigits(highlightedPathIds.length)} عضو)
+              </span>
               <button
                 type="button"
-                disabled={exportingCardId === selectedPerson.id}
-                onClick={async () => {
-                  setExportingCardId(selectedPerson.id);
-                  try {
-                    await exportMemberCardPng(selectedPerson, people, projectTitle);
-                  } catch {
-                    // Ignore user cancel
-                  } finally {
-                    setExportingCardId(null);
-                  }
-                }}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 text-gold-800 dark:text-gold-300 text-xs font-semibold border border-gold-500/35 disabled:opacity-60"
+                onClick={onClearHighlightedPath}
+                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0"
               >
-                {exportingCardId === selectedPerson.id ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <ImageDown className="w-3.5 h-3.5" />
-                )}
-                کارت تصویری
+                نمایش همه
+              </button>
+            </div>
+          )}
+
+          {/* Floating Mobile-Friendly Zoom Toolbar (40x40+ tap targets, isolated from canvas pan) */}
+          {people.length > 0 && (
+            <div
+              data-canvas-ui="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute left-3 bottom-3 z-30 flex flex-col gap-1 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border border-ivory-300 dark:border-stone-700 p-1.5 rounded-2xl shadow-lg"
+            >
+              <button
+                type="button"
+                onClick={() => zoomByFactor(BUTTON_ZOOM_STEP)}
+                title="بزرگ‌نمایی"
+                aria-label="بزرگ‌نمایی"
+                className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-ivory-100 active:bg-ivory-200 dark:hover:bg-stone-800 dark:active:bg-stone-700 text-stone-800 dark:text-stone-100 transition-colors"
+              >
+                <ZoomIn className="w-5 h-5" />
               </button>
               <button
-                onClick={() => setHighlightLineage((v) => !v)}
-                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
-                  highlightLineage
-                    ? 'bg-gold-500 text-white border-gold-600'
-                    : 'bg-ivory-100 dark:bg-stone-800 text-stone-800 dark:text-stone-100 border-ivory-300 dark:border-stone-700'
-                }`}
+                type="button"
+                onClick={resetZoomTo100}
+                title="بازگشت به زوم ۱۰۰٪"
+                aria-label="بازگشت به زوم ۱۰۰٪"
+                className="w-10 h-9 rounded-xl flex items-center justify-center text-[11px] font-extrabold tabular-nums text-emerald-900 dark:text-emerald-300 bg-ivory-100/80 dark:bg-stone-800/90 hover:bg-ivory-200 dark:hover:bg-stone-700 transition-colors"
               >
-                <Network className="w-3.5 h-3.5" />
-                {highlightLineage ? 'نمایش همه' : 'مسیر دودمان'}
+                {toPersianDigits(zoomPercent)}٪
               </button>
-              {perms.canDeletePerson(people, selectedPerson.id) && (
-                <button
-                  onClick={() => onDeletePerson(selectedPerson)}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-700 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-900"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  حذف
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => zoomByFactor(1 / BUTTON_ZOOM_STEP)}
+                title="کوچک‌نمایی"
+                aria-label="کوچک‌نمایی"
+                className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-ivory-100 active:bg-ivory-200 dark:hover:bg-stone-800 dark:active:bg-stone-700 text-stone-800 dark:text-stone-100 transition-colors"
+              >
+                <ZoomOut className="w-5 h-5" />
+              </button>
+              <div className="h-px bg-ivory-200 dark:bg-stone-700 mx-1" />
+              <button
+                type="button"
+                onClick={fitToScreen}
+                title="نمایش کل درخت"
+                aria-label="نمایش کل درخت"
+                className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-emerald-50 active:bg-emerald-100 dark:hover:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 transition-colors"
+              >
+                <Maximize2 className="w-5 h-5" />
+              </button>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+
+          {/* Selected Person Quick Action Bar */}
+          {selectedPerson && (
+            <div
+              data-canvas-ui="true"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-3 right-3 left-[4.5rem] sm:left-auto sm:max-w-xl z-20 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border border-gold-500/40 rounded-2xl shadow-xl p-3"
+            >
+              <div className="flex items-center justify-between gap-2 mb-2.5 pb-2 border-b border-ivory-200 dark:border-stone-800">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                    {selectedPerson.fullName}
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                    {formatParentNames(people, selectedPerson)
+                      ? `فرزند ${formatParentNames(people, selectedPerson)}`
+                      : selectedPerson.occupation ||
+                        formatLifespan(
+                          selectedPerson.birthDate,
+                          selectedPerson.deathDate,
+                          selectedPerson.isAlive
+                        )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect(null);
+                    setHighlightLineage(false);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-ivory-100 dark:hover:bg-stone-800 text-stone-400"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {perms.canOpenPersonEditor(people, selectedPerson.id) && (
+                  <button
+                    type="button"
+                    onClick={() => onEditPerson(selectedPerson)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    {perms.canEditPersonStructure(people, selectedPerson.id)
+                      ? 'ویرایش پرونده'
+                      : 'ویرایش خاطرات'}
+                  </button>
+                )}
+                {perms.canAddRelativeTo(people, selectedPerson.id, 'child') && (
+                  <button
+                    type="button"
+                    onClick={() => onAddRelative(selectedPerson.id, 'child')}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                  >
+                    <Baby className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                    افزودن فرزند
+                  </button>
+                )}
+                {perms.canAddRelativeTo(people, selectedPerson.id, 'spouse') && (
+                  <button
+                    type="button"
+                    onClick={() => onAddRelative(selectedPerson.id, 'spouse')}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                  >
+                    <Heart className="w-3.5 h-3.5 text-rose-500" />
+                    افزودن همسر
+                  </button>
+                )}
+                {selectedPerson.parentIds.length < 2 &&
+                  perms.canAddRelativeTo(people, selectedPerson.id, 'parent') && (
+                    <button
+                      type="button"
+                      onClick={() => onAddRelative(selectedPerson.id, 'parent')}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-semibold border border-ivory-300 dark:border-stone-700"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-gold-600" />
+                      افزودن والد
+                    </button>
+                  )}
+                <button
+                  type="button"
+                  disabled={exportingCardId === selectedPerson.id}
+                  onClick={async () => {
+                    setExportingCardId(selectedPerson.id);
+                    try {
+                      await exportMemberCardPng(selectedPerson, people, projectTitle);
+                    } catch {
+                      // Ignore user cancel
+                    } finally {
+                      setExportingCardId(null);
+                    }
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 text-gold-800 dark:text-gold-300 text-xs font-semibold border border-gold-500/35 disabled:opacity-60"
+                >
+                  {exportingCardId === selectedPerson.id ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ImageDown className="w-3.5 h-3.5" />
+                  )}
+                  کارت تصویری
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHighlightLineage((v) => !v)}
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    highlightLineage
+                      ? 'bg-gold-500 text-white border-gold-600'
+                      : 'bg-ivory-100 dark:bg-stone-800 text-stone-800 dark:text-stone-100 border-ivory-300 dark:border-stone-700'
+                  }`}
+                >
+                  <Network className="w-3.5 h-3.5" />
+                  {highlightLineage ? 'نمایش همه' : 'مسیر دودمان'}
+                </button>
+                {perms.canDeletePerson(people, selectedPerson.id) && (
+                  <button
+                    type="button"
+                    onClick={() => onDeletePerson(selectedPerson)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-700 dark:text-rose-400 text-xs font-semibold border border-rose-200 dark:border-rose-900"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    حذف
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
