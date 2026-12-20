@@ -1,3 +1,5 @@
+import { DangerConfirm } from './DangerConfirm';
+import { MEMBER_DELETE_PHRASE } from '../utils/deleteGuard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const EMPTY_IDS: string[] = [];
@@ -591,23 +593,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
           <div className="shrink-0 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-white dark:bg-stone-950 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">
             {mode === 'edit' && canEditStructure && onDelete ? (
               confirmDelete ? (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-rose-600 font-semibold">حذف قطعی شود؟</span>
-                  <button
-                    type="button"
-                    onClick={onDelete}
-                    className="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-bold"
-                  >
-                    بله، حذف کن
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    className="px-2.5 py-1.5 rounded-xl text-xs text-stone-500"
-                  >
-                    انصراف
-                  </button>
-                </div>
+                <DangerConfirm
+                  phrase={MEMBER_DELETE_PHRASE}
+                  confirmLabel="حذف نهایی عضو"
+                  message={<>این عضو برای همیشه از شجره‌نامه حذف می‌شود.</>}
+                  onConfirm={onDelete}
+                  onCancel={() => setConfirmDelete(false)}
+                />
               ) : (
                 <button
                   type="button"

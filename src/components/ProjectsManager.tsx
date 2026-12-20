@@ -33,6 +33,8 @@ import { exportProjectToGedcom, parseGedcomToPeople } from '../utils/gedcom';
 import { toPersianDigits } from '../utils/persian';
 import { saveBlobFile } from '../utils/fileDownload';
 import { CloudSyncStatus } from '../utils/cloudSync';
+import { DangerConfirm } from './DangerConfirm';
+import { PROJECT_DELETE_PHRASE } from '../utils/deleteGuard';
 
 interface ProjectsManagerProps {
   projects: FamilyProject[];
@@ -43,6 +45,7 @@ interface ProjectsManagerProps {
   onDeleteProject: (id: string) => void;
   onRenameProject?: (id: string, newName: string) => void;
   onClearProject?: (id: string) => void;
+  canDeleteProjects?: boolean;
   onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
   userId?: string | null;
   userEmail: string | null;
@@ -67,6 +70,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   onDeleteProject,
   onRenameProject,
   onClearProject,
+  canDeleteProjects = false,
   onCsvImportPeople,
   userId = null,
   userEmail,
@@ -530,7 +534,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
       )}
 
       {/* v8.6: Clear active project members */}
-      {activeProject && onClearProject && (activeProject.accessRole ?? 'owner') === 'owner' && (
+      {activeProject && onClearProject && canDeleteProjects && (activeProject.accessRole ?? 'owner') === 'owner' && (
         <div className="p-4 rounded-3xl bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-900/60 space-y-2.5">
           <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-bold text-sm">
             <Eraser className="w-5 h-5" />
@@ -540,22 +544,17 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
             همه {toPersianDigits(activeProject.people.length)} عضو و {toPersianDigits((activeProject.gallery ?? []).length)} خاطره تصویری پروژه «{activeProject.name}» پاک می‌شود و پروژه خالی می‌ماند.
           </p>
           {confirmClearId === activeProject.id ? (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  onClearProject(activeProject.id);
-                  setConfirmClearId(null);
-                  setStatusMessage({ type: 'ok', text: `همه اعضا و خاطرات پروژه «${activeProject.name}» پاک شد.` });
-                }}
-                className="flex-1 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
-              >
-                تأیید پاکسازی
-              </button>
-              <button type="button" onClick={() => setConfirmClearId(null)} className="flex-1 px-3 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold">
-                انصراف
-              </button>
-            </div>
+            <DangerConfirm
+              phrase={PROJECT_DELETE_PHRASE}
+              confirmLabel="تأیید نهایی حذف"
+              message={<>هشدار: همه {toPersianDigits(activeProject.people.length)} عضو و خاطرات پروژه «{activeProject.name}» برای همیشه پاک می‌شود.</>}
+              onConfirm={() => {
+                onClearProject(activeProject.id);
+                setConfirmClearId(null);
+                setStatusMessage({ type: 'ok', text: 'همه اعضا و خاطرات پروژه «' + activeProject.name + '» پاک شد.' });
+              }}
+              onCancel={() => setConfirmClearId(null)}
+            />
           ) : (
             <button
               type="button"
@@ -647,7 +646,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                       <Pencil className="w-4 h-4" />
                     </button>
                   )}
-                  {isOwner && confirmDeleteId !== proj.id && (
+                  {isOwner && canDeleteProjects && confirmDeleteId !== proj.id && (
                     <button
                       type="button"
                       onClick={() => {
@@ -685,29 +684,23 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                     </button>
                   </div>
                 )}
-                {confirmDeleteId === proj.id && (
-                  <div className="basis-full w-full mt-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
-                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                      پروژه «{proj.name}» با {toPersianDigits(proj.people.length)} عضو از گوشی و فضای ابری حذف شود؟ این کار برگشت‌پذیر نیست.
-                      {projects.length === 1 ? ' (چون آخرین پروژه است، یک شجره‌نامه خالی جدید جایگزین می‌شود.)' : ''}
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onDeleteProject(proj.id);
-                          setConfirmDeleteId(null);
-                          setStatusMessage({ type: 'ok', text: `پروژه «${proj.name}» حذف شد.` });
-                        }}
-                        className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
-                      >
-                        تأیید حذف
-                      </button>
-                      <button type="button" onClick={() => setConfirmDeleteId(null)} className="flex-1 px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold">
-                        انصراف
-                      </button>
-                    </div>
-                  </div>
+                {isOwner && canDeleteProjects && confirmDeleteId === proj.id && (
+                  <DangerConfirm
+                    phrase={PROJECT_DELETE_PHRASE}
+                    confirmLabel="تأیید نهایی حذف"
+                    message={
+                      <>
+                        هشدار: پروژه «{proj.name}» با {toPersianDigits(proj.people.length)} عضو برای همیشه از گوشی و فضای ابری حذف می‌شود و قابل بازگشت نیست.
+                        {projects.length === 1 ? ' (چون آخرین پروژه است، یک شجره‌نامه خالی جدید جایگزین می‌شود.)' : ''}
+                      </>
+                    }
+                    onConfirm={() => {
+                      onDeleteProject(proj.id);
+                      setConfirmDeleteId(null);
+                      setStatusMessage({ type: 'ok', text: 'پروژه «' + proj.name + '» حذف شد.' });
+                    }}
+                    onCancel={() => setConfirmDeleteId(null)}
+                  />
                 )}
               </div>
             );

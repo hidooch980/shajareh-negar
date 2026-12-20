@@ -23,6 +23,7 @@ import {
   saveProjectsToStorage,
   saveThemePreference,
 } from './utils/storage';
+import { isProjectAdmin } from './utils/deleteGuard';
 import { clearProjectData, createNamedProject, deleteProjectFromList, renameProjectInList } from './utils/projectOps';
 import {
   addParent,
@@ -766,7 +767,7 @@ export const App: React.FC = () => {
   };
 
   const handleDeletePerson = (person: Person) => {
-    if (!activeProject || !activePermissions.canDeletePerson(activeProject.people, person.id)) return;
+    if (!activeProject || !isProjectAdmin(user?.email, activeProject.accessRole) || !activePermissions.canDeletePerson(activeProject.people, person.id)) return;
     mutateActiveProject(
       (proj) => ({
         ...proj,
@@ -871,7 +872,7 @@ export const App: React.FC = () => {
 
   const handleClearProject = (id: string) => {
     const target = projects.find((p) => p.id === id);
-    if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
+    if (!target || !isProjectAdmin(user?.email, target.accessRole)) return;
     setProjects((prev) => prev.map((p) => (p.id === id ? clearProjectData(p) : p)));
     setSelectedPersonId(null);
     setHighlightedPathIds(null);
@@ -891,7 +892,7 @@ export const App: React.FC = () => {
 
   const handleDeleteProject = (id: string) => {
     const target = projects.find((p) => p.id === id);
-    if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
+    if (!target || !isProjectAdmin(user?.email, target.accessRole)) return;
     const result = deleteProjectFromList(projects, id, activeProject?.id ?? id);
     setProjects(result.projects);
     setActiveProjectId(result.activeProjectId);
@@ -1207,11 +1208,7 @@ export const App: React.FC = () => {
             onAddRelative={(targetId, relation) =>
               setModalState({ open: true, kind: 'relative', targetId, relation })
             }
-            onDeletePerson={(person) => {
-              if (window.confirm(`آیا از حذف «${person.fullName}» مطمئن هستید؟`)) {
-                handleDeletePerson(person);
-              }
-            }}
+            onDeletePerson={(person) => setModalState({ open: true, kind: 'edit', person })}
             focusRequest={focusRequest}
             highlightedPathIds={highlightedPathIds}
             onClearHighlightedPath={() => setHighlightedPathIds(null)}
@@ -1234,7 +1231,7 @@ export const App: React.FC = () => {
             onOpenKinship={() => setKinshipModal({ open: true, initialId: selectedPersonId })}
             onOpenCsvImport={() => setActiveTab('projects')}
             onOpenBatchAdd={() => setBatchAddModal({ open: true, initialParentId: selectedPersonId })}
-            onDeletePerson={handleDeletePerson}
+            onDeletePerson={isProjectAdmin(user?.email, activeProject.accessRole) ? handleDeletePerson : undefined}
             projectTitle={activeProject.name}
             permissions={activePermissions}
           />
@@ -1275,6 +1272,7 @@ export const App: React.FC = () => {
             onCreateBlank={handleCreateBlankProject}
             onImportProject={handleImportProject}
             onDeleteProject={handleDeleteProject}
+            canDeleteProjects={isProjectAdmin(user?.email, 'owner')}
             onRenameProject={handleRenameProject}
             onClearProject={handleClearProject}
             onCsvImportPeople={(mergedPeople) => {
@@ -1322,6 +1320,7 @@ export const App: React.FC = () => {
         onDelete={
           modalState.open &&
           modalState.kind === 'edit' &&
+          isProjectAdmin(user?.email, activeProject.accessRole) &&
           activePermissions.canDeletePerson(activeProject.people, modalState.person.id)
             ? () => handleDeletePerson(modalState.person)
             : undefined

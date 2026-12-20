@@ -11,6 +11,8 @@ import {
   toPersianDigits,
 } from '../utils/persian';
 import { exportMemberCardPng } from '../utils/memberCardExport';
+import { DangerConfirm } from './DangerConfirm';
+import { MEMBER_DELETE_PHRASE } from '../utils/deleteGuard';
 
 interface MembersDirectoryProps {
   people: Person[];
@@ -299,7 +301,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                       {perms.canEditPersonStructure(people, p.id) ? 'ویرایش' : 'خاطرات'}
                     </button>
                   )}
-                  {onDeletePerson && perms.canEditPersonStructure(people, p.id) && confirmDeleteId !== p.id && (
+                  {onDeletePerson && perms.canDeletePerson(people, p.id) && confirmDeleteId !== p.id && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(p.id)}
@@ -307,35 +309,21 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                       className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      حذف
+                      حذف عضو
                     </button>
                   )}
                 </div>
-                {onDeletePerson && confirmDeleteId === p.id && (
-                  <div className="mt-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
-                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
-                      «{p.fullName}» از شجره‌نامه حذف شود؟ پیوندهای خانوادگی او هم برداشته می‌شود.
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onDeletePerson(p);
-                          setConfirmDeleteId(null);
-                        }}
-                        className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
-                      >
-                        تأیید حذف
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="flex-1 px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold"
-                      >
-                        انصراف
-                      </button>
-                    </div>
-                  </div>
+                {onDeletePerson && perms.canDeletePerson(people, p.id) && confirmDeleteId === p.id && (
+                  <DangerConfirm
+                    phrase={MEMBER_DELETE_PHRASE}
+                    confirmLabel="حذف نهایی عضو"
+                    message={<>«{p.fullName}» برای همیشه از شجره‌نامه حذف می‌شود و پیوندهای خانوادگی او هم برداشته می‌شود.</>}
+                    onConfirm={() => {
+                      onDeletePerson(p);
+                      setConfirmDeleteId(null);
+                    }}
+                    onCancel={() => setConfirmDeleteId(null)}
+                  />
                 )}
               </div>
             );

@@ -78,7 +78,7 @@ describe('permissions engine', () => {
     expect(perms.canAddRootPerson).toBe(true);
     expect(perms.canImportCsv).toBe(true);
     expect(perms.canEditPersonStructure(sampleTree, 'cousinB1')).toBe(true);
-    expect(perms.canDeletePerson(sampleTree, 'cousinB1')).toBe(true);
+    expect(perms.canDeletePerson(sampleTree, 'cousinB1')).toBe(false);
     expect(perms.canAddRelativeTo(sampleTree, 'grandpa', 'child')).toBe(true);
   });
 
@@ -102,7 +102,7 @@ describe('permissions engine', () => {
     // Cannot add parent above branch root or delete branch root itself
     expect(perms.canAddRelativeTo(sampleTree, 'uncleA', 'parent')).toBe(false);
     expect(perms.canDeletePerson(sampleTree, 'uncleA')).toBe(false);
-    expect(perms.canDeletePerson(sampleTree, 'cousinA1')).toBe(true);
+    expect(perms.canDeletePerson(sampleTree, 'cousinA1')).toBe(false);
 
     // Outside branch: strictly read-only
     expect(perms.canEditPersonStructure(sampleTree, 'grandpa')).toBe(false);

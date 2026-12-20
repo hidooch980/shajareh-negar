@@ -162,14 +162,8 @@ export function getProjectPermissions(
     return true;
   };
 
-  const canDeletePerson = (people: Person[], personId: string): boolean => {
-    if (isOwner) return true;
-    if (!isEditor) return false;
-    if (!normalizedBranch) return true;
-    // A branch-scoped editor cannot delete the branch root itself
-    if (personId === normalizedBranch) return false;
-    return isPersonInBranch(people, normalizedBranch, personId);
-  };
+  // v8.6: only the owner may permanently delete a member
+  const canDeletePerson = (_people: Person[], _personId: string): boolean => isOwner;
 
   return {
     role,
