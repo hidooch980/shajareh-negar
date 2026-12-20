@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, GitBranch, Sparkles, X } from 'lucide-react';
 import { Person } from '../types/family';
 import { calculateKinship } from '../utils/kinship';
+import { findKinshipTreePath, KinshipTreePath } from '../utils/kinshipPath';
 import { persianCompare } from '../utils/persian';
 import { PersonSearchSelect } from './PersonSearchSelect';
 
@@ -10,7 +11,7 @@ interface KinshipModalProps {
   people: Person[];
   initialPersonAId?: string | null;
   onClose: () => void;
-  onHighlightPath: (pathIds: string[]) => void;
+  onHighlightPath: (path: KinshipTreePath) => void;
 }
 
 export const KinshipModal: React.FC<KinshipModalProps> = ({
@@ -152,12 +153,16 @@ export const KinshipModal: React.FC<KinshipModalProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          onHighlightPath(result.pathIds);
-                          onClose();
+                          const treePath = findKinshipTreePath(people, personAId, personBId);
+                          if (treePath) {
+                            onHighlightPath(treePath);
+                            onClose();
+                          }
                         }}
-                        className="mt-4 w-full py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                        className="mt-4 w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-extrabold shadow-sm transition-colors flex items-center justify-center gap-2"
                       >
-                        نمایش مسیر روی نمودار شجره‌نامه
+                        <GitBranch className="w-4 h-4" />
+                        نمایش مسیر روی درخت
                       </button>
                     </div>
                   )}

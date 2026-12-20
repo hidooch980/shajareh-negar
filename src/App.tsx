@@ -71,6 +71,7 @@ import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { appendWizardChildren, appendWizardSpouses } from './utils/surnameInherit';
 import { syncMarriagesBidirectional } from './utils/marriages';
 import { KinshipModal } from './components/KinshipModal';
+import { KinshipTreePath } from './utils/kinshipPath';
 import { QuickBatchAddModal } from './components/QuickBatchAddModal';
 import { batchAddChildren, BatchChildRow } from './utils/batchAdd';
 import { toPersianDigits } from './utils/persian';
@@ -123,7 +124,7 @@ export const App: React.FC = () => {
   const [batchAddModal, setBatchAddModal] = useState<{ open: boolean; initialParentId?: string | null }>({
     open: false,
   });
-  const [highlightedPathIds, setHighlightedPathIds] = useState<string[] | null>(null);
+  const [highlightedKinshipPath, setHighlightedKinshipPath] = useState<KinshipTreePath | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference() === 'dark');
 
   // Supabase Auth & Cloud Sync state
@@ -456,7 +457,7 @@ export const App: React.FC = () => {
     setProjects([]);
     setActiveProjectId('');
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
     setModalState({ open: false });
     setKinshipModal({ open: false });
     setAuthModalOpen(false);
@@ -987,7 +988,7 @@ export const App: React.FC = () => {
       { actionType: 'member_deleted', detail: person.fullName }
     );
     if (selectedPersonId === person.id) setSelectedPersonId(null);
-    setHighlightedPathIds((prev) => (prev && prev.includes(person.id) ? null : prev));
+    setHighlightedKinshipPath((prev) => (prev && prev.nodeIds.has(person.id) ? null : prev));
     setModalState({ open: false });
   };
 
@@ -1040,7 +1041,7 @@ export const App: React.FC = () => {
     };
     setProjects((prev) => prev.map((p) => (p.id === activeProject.id ? restored : p)));
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
     if (user?.email && restored.cloudId) {
       await upsertCloudProjects(user.id, [restored]);
       await logProjectActivity({
@@ -1070,7 +1071,7 @@ export const App: React.FC = () => {
     }
     setActiveProjectId(fresh.id);
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
     setActiveTab('tree');
   };
 
@@ -1091,7 +1092,7 @@ export const App: React.FC = () => {
       setPendingSyncCount(markProjectPendingSync(id).length);
     }
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
   };
 
   const handleImportProject = (imported: FamilyProject) => {
@@ -1102,7 +1103,7 @@ export const App: React.FC = () => {
     setProjects((prev) => [unique, ...prev]);
     setActiveProjectId(unique.id);
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
     setActiveTab('tree');
   };
 
@@ -1118,7 +1119,7 @@ export const App: React.FC = () => {
       });
     }
     setSelectedPersonId(null);
-    setHighlightedPathIds(null);
+    setHighlightedKinshipPath(null);
   };
 
   const handleAcceptPendingInvite = async (invite: ProjectCollaborator) => {
@@ -1434,10 +1435,11 @@ export const App: React.FC = () => {
             }
             onDeletePerson={(person) => setModalState({ open: true, kind: 'edit', person })}
             focusRequest={focusRequest}
-            highlightedPathIds={highlightedPathIds}
-            onClearHighlightedPath={() => setHighlightedPathIds(null)}
+            highlightedKinshipPath={highlightedKinshipPath}
+            onClearHighlightedPath={() => setHighlightedKinshipPath(null)}
             onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
             onOpenBatchAdd={(initialParentId) => setBatchAddModal({ open: true, initialParentId })}
+            projectId={activeProject.id}
             projectTitle={activeProject.name}
             permissions={activePermissions}
           />
@@ -1505,7 +1507,7 @@ export const App: React.FC = () => {
             onSelectProject={(id) => {
               setActiveProjectId(id);
               setSelectedPersonId(null);
-              setHighlightedPathIds(null);
+              setHighlightedKinshipPath(null);
             }}
             onCreateBlank={handleCreateBlankProject}
             onImportProject={handleImportProject}
@@ -1612,12 +1614,9 @@ export const App: React.FC = () => {
         people={activeProject.people}
         initialPersonAId={kinshipModal.initialId}
         onClose={() => setKinshipModal({ open: false })}
-        onHighlightPath={(pathIds) => {
-          setHighlightedPathIds(pathIds);
+        onHighlightPath={(path) => {
+          setHighlightedKinshipPath(path);
           setActiveTab('tree');
-          if (pathIds[0]) {
-            setFocusRequest({ personId: pathIds[0], nonce: Date.now() });
-          }
         }}
       />
 

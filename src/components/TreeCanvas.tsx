@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Baby,
+  ChevronsUpDown,
   Edit3,
   GitBranch,
   Heart,
   ImageDown,
   Loader2,
   Maximize2,
+  Minus,
   Network,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   UserPlus,
   Users,
@@ -21,6 +24,8 @@ import { Person } from '../types/family';
 import { buildPatronymicChain } from '../utils/smartSearch';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeTreeLayout } from '../utils/layoutEngine';
+import { computeVisiblePeople, expandCollapsedForTargets } from '../utils/treeCollapse';
+import { canonicalEdgeKey, KinshipTreePath } from '../utils/kinshipPath';
 import {
   clampZoom,
   computeFitToBounds,
@@ -44,10 +49,11 @@ interface TreeCanvasProps {
   onAddRelative: (targetId: string, relation: 'child' | 'spouse' | 'parent') => void;
   onDeletePerson: (person: Person) => void;
   focusRequest?: { personId: string; nonce: number } | null;
-  highlightedPathIds?: string[] | null;
+  highlightedKinshipPath?: KinshipTreePath | null;
   onClearHighlightedPath?: () => void;
   onOpenKinship: (initialPersonId?: string | null) => void;
   onOpenBatchAdd?: (initialParentId?: string | null) => void;
+  projectId?: string;
   projectTitle?: string;
   permissions?: ProjectPermissions;
 }
@@ -81,10 +87,11 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   onAddRelative,
   onDeletePerson,
   focusRequest,
-  highlightedPathIds,
+  highlightedKinshipPath,
   onClearHighlightedPath,
   onOpenKinship,
   onOpenBatchAdd,
+  projectId,
   projectTitle = 'شجره‌نامه خانوادگی',
   permissions,
 }) => {
@@ -113,13 +120,39 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   const [highlightLineage, setHighlightLineage] = useState(false);
   const [viewMode, setViewMode] = useState<'tree' | 'fan'>('tree');
   const [exportingCardId, setExportingCardId] = useState<string | null>(null);
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const pendingPathFitRef = useRef<KinshipTreePath | null>(null);
+
+  // Reset collapsed branches cleanly when switching projects
+  useEffect(() => {
+    setCollapsedIds(new Set());
+  }, [projectId, projectTitle]);
+
+  const toggleBranchCollapse = useCallback((personId: string) => {
+    setCollapsedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(personId)) {
+        next.delete(personId);
+      } else {
+        next.add(personId);
+      }
+      return next;
+    });
+  }, []);
 
   const updateViewport = useCallback((next: ViewportState) => {
     viewportRef.current = next;
     setViewport(next);
   }, []);
 
-  const layout = useMemo(() => computeTreeLayout(people), [people]);
+  const collapseState = useMemo(
+    () => computeVisiblePeople(people, collapsedIds),
+    [people, collapsedIds]
+  );
+  const layout = useMemo(
+    () => computeTreeLayout(collapseState.visiblePeople),
+    [collapseState.visiblePeople]
+  );
   const nodesBounds = useMemo(() => computeNodesBounds(layout.nodes), [layout.nodes]);
   const stats = useMemo(() => getFamilyStats(people), [people]);
 
@@ -129,12 +162,12 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   );
 
   const lineageSet = useMemo(() => {
-    if (highlightedPathIds && highlightedPathIds.length > 0) {
-      return new Set(highlightedPathIds);
+    if (highlightedKinshipPath && highlightedKinshipPath.nodeIds.size > 0) {
+      return highlightedKinshipPath.nodeIds;
     }
     if (!highlightLineage || !selectedId) return null;
     return getLineage(people, selectedId);
-  }, [highlightedPathIds, highlightLineage, selectedId, people]);
+  }, [highlightedKinshipPath, highlightLineage, selectedId, people]);
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim();
@@ -256,10 +289,50 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   // Handle external focus request (e.g. from Directory)
   useEffect(() => {
     if (focusRequest?.personId) {
+      setCollapsedIds((prev) =>
+        expandCollapsedForTargets(people, prev, [focusRequest.personId])
+      );
       onSelect(focusRequest.personId);
       requestAnimationFrame(() => centerOnPerson(focusRequest.personId));
     }
-  }, [focusRequest, centerOnPerson, onSelect]);
+  }, [focusRequest, centerOnPerson, onSelect, people]);
+
+  // When a kinship path highlight is activated, switch to tree view, auto-expand any
+  // collapsed branches hiding nodes on the path, and schedule auto-fit around the path.
+  useEffect(() => {
+    if (!highlightedKinshipPath || highlightedKinshipPath.nodeIds.size === 0) {
+      pendingPathFitRef.current = null;
+      return;
+    }
+    setViewMode('tree');
+    setCollapsedIds((prev) =>
+      expandCollapsedForTargets(people, prev, highlightedKinshipPath.nodeIds)
+    );
+    pendingPathFitRef.current = highlightedKinshipPath;
+  }, [highlightedKinshipPath, people]);
+
+  // Auto-fit & center viewport around the highlighted kinship path once its nodes are laid out
+  useEffect(() => {
+    const targetPath = pendingPathFitRef.current;
+    if (!targetPath || viewMode !== 'tree') return;
+    const pathNodes = layout.nodes.filter((n) => targetPath.nodeIds.has(n.person.id));
+    if (pathNodes.length < targetPath.nodeIds.size) return;
+
+    const el = containerRef.current;
+    if (!el) return;
+    const pathBounds = computeNodesBounds(pathNodes);
+    if (!pathBounds) return;
+
+    const rafId = requestAnimationFrame(() => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 20 || rect.height < 20) return;
+      const fitted = computeFitToBounds(pathBounds, rect.width, rect.height, 68, MIN_ZOOM, 1.08);
+      updateViewport(fitted);
+      pendingPathFitRef.current = null;
+    });
+
+    return () => cancelAnimationFrame(rafId);
+  }, [layout.nodes, viewMode, updateViewport]);
 
   // Desktop wheel zoom centered around the cursor (non-passive so preventDefault works cleanly)
   useEffect(() => {
@@ -519,8 +592,9 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   <button
                     key={m.id}
                     onClick={() => {
+                      setCollapsedIds((prev) => expandCollapsedForTargets(people, prev, [m.id]));
                       onSelect(m.id);
-                      centerOnPerson(m.id);
+                      requestAnimationFrame(() => centerOnPerson(m.id));
                       setSearchQuery('');
                     }}
                     className="w-full text-right px-3 py-2 text-xs hover:bg-ivory-100 dark:hover:bg-stone-800 flex items-center justify-between gap-2 border-b last:border-b-0 border-ivory-200 dark:border-stone-800"
@@ -562,13 +636,25 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             </button>
           </div>
 
+          {collapsedIds.size > 0 && viewMode === 'tree' && (
+            <button
+              type="button"
+              onClick={() => setCollapsedIds(new Set())}
+              title="باز کردن همه شاخه‌های جمع‌شده"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/40 text-xs font-bold shrink-0 transition-colors"
+            >
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+              <span>باز کردن همه شاخه‌ها</span>
+            </button>
+          )}
+
           <button
             onClick={() => onOpenKinship(selectedId)}
-            title="محاسبه‌گر نسبت فامیلی"
+            title="محاسبه و نمایش مسیر خویشاوندی روی درخت"
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-emerald-900 dark:text-emerald-300 border border-ivory-300 dark:border-stone-700 text-xs font-bold shrink-0"
           >
             <GitBranch className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">نسبت فامیلی</span>
+            <span className="hidden sm:inline">مسیر خویشاوندی</span>
           </button>
 
           {perms.canAddRootPerson && onOpenBatchAdd && (
@@ -665,50 +751,85 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                 height={layout.height}
                 className="absolute inset-0 pointer-events-none overflow-visible"
               >
+                <defs>
+                  <filter id="kinship-glow" x="-30%" y="-30%" width="160%" height="160%">
+                    <feGaussianBlur stdDeviation="3" result="blur" />
+                    <feMerge>
+                      <feMergeNode in="blur" />
+                      <feMergeNode in="SourceGraphic" />
+                    </feMerge>
+                  </filter>
+                </defs>
+
                 {/* Parent-Child orthogonal rounded-elbow connectors */}
                 {layout.edges.map((edge) => {
-                  const isHighlighted =
-                    lineageSet &&
-                    lineageSet.has(edge.childId) &&
-                    edge.fromIds.some((id) => lineageSet.has(id));
-                  const isDimmed = lineageSet && !isHighlighted;
+                  const isKinshipEdge = Boolean(
+                    highlightedKinshipPath &&
+                      edge.fromIds.some((id) =>
+                        highlightedKinshipPath.edgeKeys.has(canonicalEdgeKey(id, edge.childId))
+                      )
+                  );
+                  const isLineageEdge = Boolean(
+                    !highlightedKinshipPath &&
+                      lineageSet &&
+                      lineageSet.has(edge.childId) &&
+                      edge.fromIds.some((id) => lineageSet.has(id))
+                  );
+                  const isDimmed = Boolean(
+                    highlightedKinshipPath
+                      ? !isKinshipEdge
+                      : lineageSet && !isLineageEdge
+                  );
                   return (
                     <path
                       key={edge.id}
                       d={edge.path}
                       fill="none"
-                      stroke={isHighlighted ? '#059669' : '#A67C2E'}
-                      strokeWidth={isHighlighted ? 3 : 2.2}
+                      stroke={isKinshipEdge ? '#F59E0B' : isLineageEdge ? '#059669' : '#A67C2E'}
+                      strokeWidth={isKinshipEdge ? 4 : isLineageEdge ? 3 : 2.2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      opacity={isDimmed ? 0.16 : 0.78}
+                      filter={isKinshipEdge ? 'url(#kinship-glow)' : undefined}
+                      opacity={isKinshipEdge ? 1 : isDimmed ? 0.16 : 0.78}
                     />
                   );
                 })}
 
                 {/* Spouse connectors (styled by marriage status: married / widowed / divorced) */}
                 {layout.spouseLinks.map((link) => {
-                  const isDimmed =
-                    lineageSet &&
-                    !lineageSet.has(link.personAId) &&
-                    !lineageSet.has(link.personBId);
+                  const isKinshipSpouse = Boolean(
+                    highlightedKinshipPath &&
+                      highlightedKinshipPath.edgeKeys.has(
+                        canonicalEdgeKey(link.personAId, link.personBId)
+                      )
+                  );
+                  const isDimmed = Boolean(
+                    highlightedKinshipPath
+                      ? !isKinshipSpouse
+                      : lineageSet &&
+                          !lineageSet.has(link.personAId) &&
+                          !lineageSet.has(link.personBId)
+                  );
                   const midX = (link.x1 + link.x2) / 2;
                   const midY = (link.y1 + link.y2) / 2;
                   const status = link.status ?? 'married';
-                  const strokeColor =
+                  const baseStrokeColor =
                     status === 'divorced'
                       ? '#E11D48'
                       : status === 'widowed'
                         ? '#64748B'
                         : '#C49A45';
-                  const dashArray =
-                    status === 'divorced'
+                  const strokeColor = isKinshipSpouse ? '#F59E0B' : baseStrokeColor;
+                  const dashArray = isKinshipSpouse
+                    ? undefined
+                    : status === 'divorced'
                       ? '4 4'
                       : status === 'widowed'
                         ? '6 4'
                         : undefined;
-                  const dotFill =
-                    status === 'divorced'
+                  const dotFill = isKinshipSpouse
+                    ? '#D97706'
+                    : status === 'divorced'
                       ? '#F59E0B'
                       : status === 'widowed'
                         ? '#64748B'
@@ -717,14 +838,15 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                     <g
                       key={link.id}
                       data-marriage-status={status}
-                      opacity={isDimmed ? 0.18 : 0.92}
+                      filter={isKinshipSpouse ? 'url(#kinship-glow)' : undefined}
+                      opacity={isKinshipSpouse ? 1 : isDimmed ? 0.18 : 0.92}
                     >
                       {link.path ? (
                         <path
                           d={link.path}
                           fill="none"
                           stroke={strokeColor}
-                          strokeWidth="2.2"
+                          strokeWidth={isKinshipSpouse ? '4' : '2.2'}
                           strokeDasharray={dashArray}
                           strokeLinecap="round"
                         />
@@ -735,7 +857,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                           x2={link.x2}
                           y2={link.y2}
                           stroke={strokeColor}
-                          strokeWidth="2.5"
+                          strokeWidth={isKinshipSpouse ? '4' : '2.5'}
                           strokeDasharray={dashArray}
                           strokeLinecap="round"
                         />
@@ -743,12 +865,12 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                       <circle
                         cx={midX}
                         cy={midY}
-                        r="5.5"
-                        fill="#FDFBF7"
+                        r={isKinshipSpouse ? '6.5' : '5.5'}
+                        fill={isKinshipSpouse ? '#FFFBEB' : '#FDFBF7'}
                         stroke={strokeColor}
-                        strokeWidth="1.8"
+                        strokeWidth={isKinshipSpouse ? '2.2' : '1.8'}
                       />
-                      <circle cx={midX} cy={midY} r="2.1" fill={dotFill} />
+                      <circle cx={midX} cy={midY} r={isKinshipSpouse ? '2.6' : '2.1'} fill={dotFill} />
                     </g>
                   );
                 })}
@@ -758,8 +880,18 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
               {layout.nodes.map((node) => {
                 const p = node.person;
                 const isSelected = p.id === selectedId;
-                const isDimmed = lineageSet ? !lineageSet.has(p.id) : false;
+                const isOnKinshipPath = Boolean(
+                  highlightedKinshipPath && highlightedKinshipPath.nodeIds.has(p.id)
+                );
+                const isDimmed = highlightedKinshipPath
+                  ? !isOnKinshipPath
+                  : lineageSet
+                    ? !lineageSet.has(p.id)
+                    : false;
                 const isMale = p.gender === 'male';
+                const hasChildren = collapseState.hasChildrenSet.has(p.id);
+                const isCollapsed = collapsedIds.has(p.id);
+                const hiddenCount = collapseState.hiddenDescendantCountById.get(p.id) ?? 0;
 
                 return (
                   <div
@@ -783,65 +915,105 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                       width: node.width,
                       height: node.height,
                     }}
-                    className={`absolute rounded-2xl border transition-shadow cursor-pointer select-none overflow-hidden bg-white dark:bg-stone-900 ${
-                      isSelected
-                        ? 'ring-2 ring-gold-500 border-emerald-700 dark:border-gold-400 shadow-xl z-20'
-                        : 'border-ivory-300 dark:border-stone-700 shadow-sm hover:shadow-md hover:border-emerald-700/50 z-10'
-                    } ${isDimmed ? 'opacity-25' : 'opacity-100'}`}
+                    className={`absolute rounded-2xl border transition-all cursor-pointer select-none bg-white dark:bg-stone-900 ${
+                      isOnKinshipPath
+                        ? 'ring-2 ring-amber-400 border-amber-500 dark:border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.48)] z-20'
+                        : isSelected
+                          ? 'ring-2 ring-gold-500 border-emerald-700 dark:border-gold-400 shadow-xl z-20'
+                          : 'border-ivory-300 dark:border-stone-700 shadow-sm hover:shadow-md hover:border-emerald-700/50 z-10'
+                    } ${isDimmed ? 'opacity-35' : 'opacity-100'}`}
                   >
-                    {/* Top gender accent bar */}
-                    <div
-                      className={`h-1.5 w-full ${
-                        isMale
-                          ? 'bg-gradient-to-l from-emerald-700 to-emerald-900'
-                          : 'bg-gradient-to-l from-rose-600 to-amber-600'
-                      }`}
-                    />
+                    <div className="w-full h-full rounded-2xl overflow-hidden">
+                      {/* Top gender accent bar */}
+                      <div
+                        className={`h-1.5 w-full ${
+                          isOnKinshipPath
+                            ? 'bg-gradient-to-l from-amber-500 to-yellow-400'
+                            : isMale
+                              ? 'bg-gradient-to-l from-emerald-700 to-emerald-900'
+                              : 'bg-gradient-to-l from-rose-600 to-amber-600'
+                        }`}
+                      />
 
-                    <div className="p-2.5 flex items-center gap-2.5 h-[calc(100%-6px)]">
-                      {/* Avatar */}
-                      {p.photo ? (
-                        <img
-                          src={p.photo}
-                          alt={p.fullName}
-                          draggable={false}
-                          className="w-12 h-12 rounded-xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0 pointer-events-none"
-                        />
-                      ) : (
-                        <div
-                          className={`w-12 h-12 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 border ${
-                            isMale
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
-                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
-                          }`}
-                        >
-                          {getInitials(p.fullName)}
-                        </div>
-                      )}
-
-                      {/* Text */}
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1">
-                          <h3 className="text-[13px] font-bold text-stone-900 dark:text-stone-100 truncate">
-                            {p.fullName}
-                          </h3>
-                          <span
-                            title={p.isAlive ? 'در قید حیات' : 'درگذشته'}
-                            className={`w-2 h-2 rounded-full shrink-0 ${
-                              p.isAlive ? 'bg-emerald-500' : 'bg-stone-400'
-                            }`}
+                      <div className="p-2.5 flex items-center gap-2.5 h-[calc(100%-6px)]">
+                        {/* Avatar */}
+                        {p.photo ? (
+                          <img
+                            src={p.photo}
+                            alt={p.fullName}
+                            draggable={false}
+                            className="w-12 h-12 rounded-xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0 pointer-events-none"
                           />
-                        </div>
-                        {p.nickname && (
-                          <p className="text-[11px] text-gold-700 dark:text-gold-400 truncate mt-0.5">
-                            {p.nickname}
-                          </p>
+                        ) : (
+                          <div
+                            className={`w-12 h-12 rounded-xl flex items-center justify-center text-sm font-extrabold shrink-0 border ${
+                              isMale
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                            }`}
+                          >
+                            {getInitials(p.fullName)}
+                          </div>
                         )}
-                        <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
-                          {formatLifespan(p.birthDate, p.deathDate, p.isAlive)}
-                        </p>
+
+                        {/* Text */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <h3 className="text-[13px] font-bold text-stone-900 dark:text-stone-100 truncate">
+                              {p.fullName}
+                            </h3>
+                            <span
+                              title={p.isAlive ? 'در قید حیات' : 'درگذشته'}
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                p.isAlive ? 'bg-emerald-500' : 'bg-stone-400'
+                              }`}
+                            />
+                          </div>
+                          {p.nickname && (
+                            <p className="text-[11px] text-gold-700 dark:text-gold-400 truncate mt-0.5">
+                              {p.nickname}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
+                            {formatLifespan(p.birthDate, p.deathDate, p.isAlive)}
+                          </p>
+                        </div>
                       </div>
                     </div>
+
+                    {/* Branch Collapse / Expand Toggle Pill */}
+                    {hasChildren && (
+                      <button
+                        type="button"
+                        data-canvas-ui="true"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleBranchCollapse(p.id);
+                        }}
+                        title={
+                          isCollapsed
+                            ? `باز کردن شاخه (${toPersianDigits(hiddenCount)} نفر پنهان)`
+                            : 'جمع کردن شاخه فرزندان'
+                        }
+                        aria-label={
+                          isCollapsed
+                            ? `باز کردن شاخه ${p.fullName}`
+                            : `جمع کردن شاخه ${p.fullName}`
+                        }
+                        className={`absolute -bottom-3.5 left-1/2 -translate-x-1/2 z-30 inline-flex items-center justify-center gap-1 rounded-full border shadow-sm font-extrabold transition-transform active:scale-95 ${
+                          isCollapsed
+                            ? 'px-2.5 h-6 text-[11px] bg-amber-500 hover:bg-amber-600 text-white border-amber-600 dark:border-amber-400'
+                            : 'w-6 h-6 bg-white hover:bg-ivory-100 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-600'
+                        }`}
+                      >
+                        {isCollapsed ? (
+                          <span>+{toPersianDigits(hiddenCount)} نفر</span>
+                        ) : (
+                          <Minus className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -849,22 +1021,26 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
           )}
 
           {/* Highlighted Kinship Path Banner */}
-          {highlightedPathIds && highlightedPathIds.length > 0 && (
+          {highlightedKinshipPath && highlightedKinshipPath.nodeIds.size > 0 && (
             <div
               data-canvas-ui="true"
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-              className="absolute top-3 right-3 left-3 sm:left-auto z-20 flex items-center justify-between gap-3 px-3.5 py-2 rounded-2xl bg-emerald-900 text-white text-xs font-bold shadow-lg"
+              className="absolute top-3 right-3 left-3 sm:left-auto z-30 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-amber-950/95 dark:bg-stone-900/95 border border-amber-400/60 text-amber-50 text-xs font-bold shadow-xl backdrop-blur-md"
             >
-              <span>
-                مسیر نسبت فامیلی روی نمودار نمایش داده شد ({toPersianDigits(highlightedPathIds.length)} عضو)
-              </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  مسیر خویشاوندی: {highlightedKinshipPath.personAName} ←{' '}
+                  {highlightedKinshipPath.personBName} ({highlightedKinshipPath.label})
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={onClearHighlightedPath}
-                className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-100 shrink-0 transition-colors"
               >
-                نمایش همه
+                × بستن هایلایت
               </button>
             </div>
           )}
