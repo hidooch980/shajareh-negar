@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   Sun,
   UserPlus,
+  WifiOff,
 } from 'lucide-react';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { APP_VERSION } from '../utils/appUpdater';
@@ -34,6 +35,8 @@ interface AuthGateScreenProps {
   darkMode: boolean;
   onToggleDark: () => void;
   hasPendingInvite: boolean;
+  isOnline?: boolean;
+  onContinueOffline?: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -41,6 +44,8 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   darkMode,
   onToggleDark,
   hasPendingInvite,
+  isOnline = true,
+  onContinueOffline,
   onRegisterBackHandler,
 }) => {
   const [tab, setTab] = useState<GateTab>('signin');
@@ -578,6 +583,27 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                   <span>ارسال لینک بازیابی رمز</span>
                 </button>
               </form>
+            )}
+            {onContinueOffline && (
+              <div className="mt-4 pt-4 border-t border-ivory-200 dark:border-stone-800 space-y-2">
+                <button
+                  type="button"
+                  onClick={onContinueOffline}
+                  className={`w-full py-3 px-4 rounded-2xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-all border ${
+                    !isOnline
+                      ? 'bg-amber-500 hover:bg-amber-600 text-stone-950 border-amber-400 shadow-lg'
+                      : 'bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-emerald-950 dark:text-ivory-100 border-ivory-300 dark:border-stone-700'
+                  }`}
+                >
+                  <WifiOff className="w-4 h-4 shrink-0" />
+                  <span>ادامه در حالت آفلاین (بدون اینترنت)</span>
+                </button>
+                <p className="text-[11px] text-center text-stone-500 dark:text-stone-400 leading-relaxed">
+                  {!isOnline
+                    ? 'اتصال اینترنت برقرار نیست — اطلاعات شما روی دستگاه ذخیره می‌شود و پس از اتصال خودکار همگام‌سازی می‌گردد.'
+                    : 'اطلاعات به‌صورت امن روی دستگاه شما ذخیره می‌شود و پس از ورود و اتصال اینترنت همگام‌سازی خواهد شد.'}
+                </p>
+              </div>
             )}
           </div>
         </div>

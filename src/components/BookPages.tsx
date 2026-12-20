@@ -7,6 +7,7 @@ import {
   toPersianDigits,
 } from '../utils/persian';
 import { getChildrenOf, getFamilyStats, getParentsOf, getSpousesOf } from '../utils/treeOps';
+import { buildPatronymicChain } from '../utils/smartSearch';
 import { generateQrMatrix } from '../utils/qrCode';
 import { isCloudAudioUrl } from '../utils/voiceMemories';
 import { DEFAULT_OPENING_PHRASE, DEFAULT_OPENING_POEM } from '../utils/storage';
@@ -735,6 +736,7 @@ export const BookPages: React.FC<BookPagesProps> = ({
                   const children = getChildrenOf(people, m.id);
                   const isMale = m.gender === 'male';
                   const cloudVoice = m.voiceMemories?.find((v) => isCloudAudioUrl(v.audioUrl));
+                  const patronymicChain = buildPatronymicChain(m, people);
 
                   return (
                     <div
@@ -774,6 +776,11 @@ export const BookPages: React.FC<BookPagesProps> = ({
                               {formatLifespan(m.birthDate, m.deathDate, m.isAlive)}
                             </span>
                           </div>
+                          {patronymicChain && (
+                            <p className="text-[11px] font-semibold text-emerald-800 mt-0.5">
+                              {patronymicChain}
+                            </p>
+                          )}
 
                           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-stone-600">
                             {m.birthPlace && <span>زادگاه: {m.birthPlace}</span>}

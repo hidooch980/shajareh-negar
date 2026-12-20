@@ -13,10 +13,12 @@ import {
   Sun,
   UserPlus,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import { AppTab, ProjectAccessRole } from '../types/family';
 import { ROLE_META } from '../utils/permissions';
 import { CloudSyncStatus } from '../utils/cloudSync';
+import { toPersianDigits } from '../utils/persian';
 
 interface HeaderProps {
   activeTab: AppTab;
@@ -34,6 +36,9 @@ interface HeaderProps {
   isLocking?: boolean;
   accessRole?: ProjectAccessRole;
   pendingInviteCount?: number;
+  isOnline?: boolean;
+  isOfflineMode?: boolean;
+  pendingSyncCount?: number;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
@@ -59,6 +64,9 @@ export const Header: React.FC<HeaderProps> = ({
   isLocking = false,
   accessRole = 'owner',
   pendingInviteCount = 0,
+  isOnline = true,
+  isOfflineMode = false,
+  pendingSyncCount = 0,
 }) => {
   return (
     <>
@@ -74,7 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۸.۷
+                  نسخه ۸.۹
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -105,6 +113,24 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {(!isOnline || isOfflineMode) && (
+              <div
+                title={
+                  pendingSyncCount > 0
+                    ? `حالت آفلاین — ${toPersianDigits(pendingSyncCount)} تغییر در انتظار همگام‌سازی`
+                    : 'حالت آفلاین — تغییرات روی دستگاه ذخیره می‌شوند'
+                }
+                className="h-9 sm:h-10 px-2.5 rounded-xl flex items-center gap-1.5 text-[11px] font-extrabold border border-amber-400/70 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200"
+              >
+                <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>آفلاین</span>
+                {pendingSyncCount > 0 && (
+                  <span className="hidden sm:inline text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                    • {toPersianDigits(pendingSyncCount)} تغییر در انتظار همگام‌سازی
+                  </span>
+                )}
+              </div>
+            )}
             <button
               onClick={onOpenActivityLog}
               title="تاریخچه تغییرات و گزارش راوی‌ها"

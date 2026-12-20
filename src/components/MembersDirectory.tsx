@@ -1,5 +1,24 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, ImageDown, Loader2, MapPin, Plus, Search, Trash2, Users } from 'lucide-react';
+import {
+  Briefcase,
+  ChevronDown,
+  ChevronUp,
+  Edit3,
+  FileSpreadsheet,
+  GitBranch,
+  GitFork,
+  ImageDown,
+  Loader2,
+  MapPin,
+  Plus,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { Person } from '../types/family';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeGenerations, formatParentNames } from '../utils/treeOps';
@@ -10,6 +29,12 @@ import {
   persianCompare,
   toPersianDigits,
 } from '../utils/persian';
+import {
+  countActiveFilters,
+  extractUniqueCities,
+  SmartSearchFilters,
+  smartSearchPeople,
+} from '../utils/smartSearch';
 import { exportMemberCardPng } from '../utils/memberCardExport';
 import { DangerConfirm } from './DangerConfirm';
 import { MEMBER_DELETE_PHRASE } from '../utils/deleteGuard';
@@ -27,6 +52,14 @@ interface MembersDirectoryProps {
   permissions?: ProjectPermissions;
 }
 
+const DEFAULT_FILTERS: SmartSearchFilters = {
+  status: 'all',
+  gender: 'all',
+  city: '',
+  birthYearFrom: '',
+  birthYearTo: '',
+};
+
 export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   people,
   onEditPerson,
@@ -42,9 +75,9 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   const perms = permissions ?? getProjectPermissions('owner');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'alive' | 'deceased'>('all');
-  const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
+  const [filters, setFilters] = useState<SmartSearchFilters>(DEFAULT_FILTERS);
   const [genFilter, setGenFilter] = useState<string>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [exportingCardId, setExportingCardId] = useState<string | null>(null);
 
   const genMap = useMemo(() => computeGenerations(people), [people]);
@@ -53,41 +86,46 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
     return vals;
   }, [genMap]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim();
-    return people
-      .filter((p) => {
-        if (statusFilter === 'alive' && !p.isAlive) return false;
-        if (statusFilter === 'deceased' && p.isAlive) return false;
-        if (genderFilter !== 'all' && p.gender !== genderFilter) return false;
-        if (genFilter !== 'all' && String(genMap.get(p.id) ?? 0) !== genFilter) return false;
-        if (!q) return true;
-        return (
-          p.fullName.includes(q) ||
-          (p.nickname && p.nickname.includes(q)) ||
-          (p.occupation && p.occupation.includes(q)) ||
-          (p.birthPlace && p.birthPlace.includes(q)) ||
-          (p.residence && p.residence.includes(q)) ||
-          (p.biography && p.biography.includes(q))
-        );
-      })
-      .sort((a, b) => {
-        const ga = genMap.get(a.id) ?? 0;
-        const gb = genMap.get(b.id) ?? 0;
+  const uniqueCities = useMemo(() => extractUniqueCities(people), [people]);
+
+  const activeFilterCount = useMemo(
+    () => countActiveFilters(filters) + (genFilter !== 'all' ? 1 : 0),
+    [filters, genFilter]
+  );
+
+  const results = useMemo(() => {
+    const searched = smartSearchPeople(people, query, filters).filter((item) => {
+      if (genFilter !== 'all' && String(genMap.get(item.person.id) ?? 0) !== genFilter) {
+        return false;
+      }
+      return true;
+    });
+
+    if (!query.trim()) {
+      searched.sort((a, b) => {
+        const ga = genMap.get(a.person.id) ?? 0;
+        const gb = genMap.get(b.person.id) ?? 0;
         if (ga !== gb) return ga - gb;
-        return persianCompare(a.fullName, b.fullName);
+        return persianCompare(a.person.fullName, b.person.fullName);
       });
-  }, [people, query, statusFilter, genderFilter, genFilter, genMap]);
+    }
+    return searched;
+  }, [people, query, filters, genFilter, genMap]);
+
+  const handleResetFilters = () => {
+    setFilters(DEFAULT_FILTERS);
+    setGenFilter('all');
+  };
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
             فهرست اعضای خاندان
           </h2>
           <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1">
-            نمایش {toPersianDigits(filtered.length)} از {toPersianDigits(people.length)} عضو ثبت‌شده
+            {toPersianDigits(results.length)} نفر از {toPersianDigits(people.length)} عضو
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -129,64 +167,217 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
         </div>
       </div>
 
-      {/* Filters bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6 p-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-xs">
-        <div className="relative">
-          <Search className="w-4 h-4 text-stone-400 absolute right-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="جستجو در نام، شغل، شهر یا خاطرات..."
-            className="w-full pr-9 pl-3 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
-          />
+      {/* Smart Search & Collapsible Advanced Filters */}
+      <div className="mb-6 p-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-emerald-700 dark:text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="جستجوی هوشمند: نام، نام پدر، لقب، شهر، شغل یا سال تولد..."
+              className="w-full pr-10 pl-9 py-2.5 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="پاک کردن جستجو"
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-ivory-200/70 dark:hover:bg-stone-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((v) => !v)}
+              className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-bold transition-colors ${
+                filtersOpen || activeFilterCount > 0
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                  : 'bg-ivory-50 dark:bg-stone-950 border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:bg-ivory-100 dark:hover:bg-stone-800'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>فیلترهای پیشرفته</span>
+              {activeFilterCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-800 text-white text-[10px] font-extrabold leading-none">
+                  {toPersianDigits(activeFilterCount)}
+                </span>
+              )}
+              {filtersOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </button>
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="flex items-center gap-1 px-3 py-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-900/50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>پاک کردن فیلترها</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        <select
-          value={genFilter}
-          onChange={(e) => setGenFilter(e.target.value)}
-          className="px-3 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
-        >
-          <option value="all">همه نسل‌ها</option>
-          {generations.map((g) => (
-            <option key={g} value={String(g)}>
-              {generationLabel(g)}
-            </option>
-          ))}
-        </select>
+        {filtersOpen && (
+          <div className="pt-3 border-t border-ivory-200 dark:border-stone-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {/* Status */}
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                وضعیت حیات
+              </label>
+              <div className="grid grid-cols-3 gap-1 bg-ivory-100 dark:bg-stone-950 p-1 rounded-xl border border-ivory-200 dark:border-stone-800">
+                {(
+                  [
+                    { id: 'all', label: 'همه' },
+                    { id: 'living', label: 'در قید حیات' },
+                    { id: 'deceased', label: 'مرحوم' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, status: opt.id }))}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      (filters.status ?? 'all') === opt.id
+                        ? 'bg-emerald-800 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-300 hover:bg-white/70 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as 'all' | 'alive' | 'deceased')}
-          className="px-3 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
-        >
-          <option value="all">همه وضعیت‌ها</option>
-          <option value="alive">در قید حیات</option>
-          <option value="deceased">درگذشته</option>
-        </select>
+            {/* Gender */}
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                جنسیت
+              </label>
+              <div className="grid grid-cols-3 gap-1 bg-ivory-100 dark:bg-stone-950 p-1 rounded-xl border border-ivory-200 dark:border-stone-800">
+                {(
+                  [
+                    { id: 'all', label: 'همه' },
+                    { id: 'male', label: 'مرد' },
+                    { id: 'female', label: 'زن' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFilters((f) => ({ ...f, gender: opt.id }))}
+                    className={`py-1.5 px-1 rounded-lg text-[11px] font-bold transition-colors ${
+                      (filters.gender ?? 'all') === opt.id
+                        ? 'bg-emerald-800 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-300 hover:bg-white/70 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <select
-          value={genderFilter}
-          onChange={(e) => setGenderFilter(e.target.value as 'all' | 'male' | 'female')}
-          className="px-3 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
-        >
-          <option value="all">همه جنسیت‌ها</option>
-          <option value="male">مرد</option>
-          <option value="female">زن</option>
-        </select>
+            {/* City */}
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                شهر (زادگاه یا سکونت)
+              </label>
+              <select
+                value={filters.city ?? ''}
+                onChange={(e) => setFilters((f) => ({ ...f, city: e.target.value }))}
+                className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
+              >
+                <option value="">همه شهرها</option>
+                {uniqueCities.map((city) => (
+                  <option key={city} value={city}>
+                    {city}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Generation */}
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                نسل
+              </label>
+              <select
+                value={genFilter}
+                onChange={(e) => setGenFilter(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
+              >
+                <option value="all">همه نسل‌ها</option>
+                {generations.map((g) => (
+                  <option key={g} value={String(g)}>
+                    {generationLabel(g)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Birth year range */}
+            <div>
+              <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                بازه سال تولد
+              </label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={filters.birthYearFrom ?? ''}
+                  onChange={(e) =>
+                    setFilters((f) => ({ ...f, birthYearFrom: e.target.value }))
+                  }
+                  placeholder="از سال"
+                  className="w-full px-2.5 py-2 text-xs rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={filters.birthYearTo ?? ''}
+                  onChange={(e) =>
+                    setFilters((f) => ({ ...f, birthYearTo: e.target.value }))
+                  }
+                  placeholder="تا سال"
+                  className="w-full px-2.5 py-2 text-xs rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Cards Grid */}
-      {filtered.length === 0 ? (
+      {results.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-stone-900 rounded-3xl border border-ivory-300 dark:border-stone-800">
           <Users className="w-10 h-10 text-stone-400 mx-auto mb-3" />
           <p className="text-sm font-semibold text-stone-600 dark:text-stone-300">
-            هیچ عضوی با این فیلتر پیدا نشد.
+            هیچ عضوی با این جستجو یا فیلتر پیدا نشد.
           </p>
+          {(query || activeFilterCount > 0) && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                handleResetFilters();
+              }}
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              نمایش همه اعضا
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((p) => {
+          {results.map(({ person: p, reasons, patronymicChain }) => {
             const g = genMap.get(p.id) ?? 0;
             const isMale = p.gender === 'male';
             return (
@@ -223,6 +414,11 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                           {generationLabel(g)}
                         </span>
                       </div>
+                      {patronymicChain && (
+                        <p className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 mt-0.5 leading-snug">
+                          {patronymicChain}
+                        </p>
+                      )}
                       {p.nickname && (
                         <p className="text-xs text-gold-700 dark:text-gold-400 mt-0.5">
                           {p.nickname}
@@ -233,6 +429,20 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                       </p>
                     </div>
                   </div>
+
+                  {query.trim() && reasons.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                      {reasons.map((reason) => (
+                        <span
+                          key={reason}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-[10px] font-bold text-emerald-800 dark:text-emerald-300"
+                        >
+                          <Sparkles className="w-2.5 h-2.5" />
+                          {reason}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="mt-3 space-y-1 text-xs text-stone-600 dark:text-stone-400">
                     {formatParentNames(people, p) && (
@@ -268,13 +478,13 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                   )}
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-ivory-200 dark:border-stone-800 flex items-center gap-2">
+                <div className="mt-4 pt-3 border-t border-ivory-200 dark:border-stone-800 flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => onJumpToTree(p.id)}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-100"
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-emerald-900 dark:text-emerald-300 text-xs font-semibold"
                   >
-                    <GitFork className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                    نمایش روی نمودار
+                    <GitFork className="w-3.5 h-3.5" />
+                    نمایش در درخت
                   </button>
                   <button
                     type="button"
@@ -289,7 +499,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                         setExportingCardId(null);
                       }
                     }}
-                    title="دانلود یا اشتراک کارت تصویری عضو"
+                    title="ذخیره یا اشتراک‌گذاری کارت عضو (PNG)"
                     className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 border border-gold-500/35 text-gold-800 dark:text-gold-300 text-xs font-semibold disabled:opacity-60"
                   >
                     {exportingCardId === p.id ? (
@@ -297,7 +507,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                     ) : (
                       <ImageDown className="w-3.5 h-3.5" />
                     )}
-                    کارت تصویری
+                    کارت
                   </button>
                   {perms.canOpenPersonEditor(people, p.id) && (
                     <button

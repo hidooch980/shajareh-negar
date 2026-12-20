@@ -24,6 +24,17 @@ import {
   saveThemePreference,
 } from './utils/storage';
 import { isProjectAdmin } from './utils/deleteGuard';
+import {
+  clearAllPendingSync,
+  clearCachedUser,
+  getOfflineFallbackUser,
+  getPendingSyncProjectIds,
+  isOfflineLocalUser,
+  loadCachedUser,
+  markProjectPendingSync,
+  markProjectsPendingSync,
+  saveCachedUser,
+} from './utils/offlineMode';
 import { clearProjectData, createNamedProject, deleteProjectFromList, renameProjectInList } from './utils/projectOps';
 import {
   addParent,
@@ -129,6 +140,14 @@ export const App: React.FC = () => {
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(
+    () => getPendingSyncProjectIds().length
+  );
+  const isOnlineRef = useRef<boolean>(isOnline);
+  isOnlineRef.current = isOnline;
 
   // Invitations & delegation state
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
@@ -314,7 +333,16 @@ export const App: React.FC = () => {
     }
   }, [activeProject, selectedPersonId]);
 
-  const performCloudSync = useCallback(async (userId: string, userEmail?: string | null) => {
+  const performCloudSync = useCallback(async (userId: string, userEmail?: string | null): Promise<boolean> => {
+    if (isOfflineLocalUser({ id: userId }) || !isOnlineRef.current) {
+      if (projectsRef.current.length === 0) {
+        const fallback = [createEmptyDefaultProject()];
+        skipNextAutoSyncRef.current = true;
+        setProjects(fallback);
+        setActiveProjectId(fallback[0].id);
+      }
+      return false;
+    }
     setSyncStatus('syncing');
     setSyncError(null);
     try {
@@ -322,12 +350,12 @@ export const App: React.FC = () => {
         fetchCloudProjects(userId),
         userEmail ? fetchIncomingPendingInvites(userEmail).catch(() => []) : Promise.resolve([]),
       ]);
-      if (currentUserIdRef.current !== userId) return;
+      if (currentUserIdRef.current !== userId) return false;
       const { merged, toUpload } = mergeProjectsByTimestamp(projectsRef.current, cloudProjects);
 
       if (toUpload.length > 0) {
         await upsertCloudProjects(userId, toUpload);
-        if (currentUserIdRef.current !== userId) return;
+        if (currentUserIdRef.current !== userId) return false;
       }
 
       const removedSample = merged.filter((p) => isSampleProject(p));
@@ -353,17 +381,23 @@ export const App: React.FC = () => {
       setSyncStatus('synced');
       setLastSyncedAt(new Date().toISOString());
       hasInitialSyncCompletedRef.current = true;
+      clearAllPendingSync();
+      setPendingSyncCount(0);
+      return true;
     } catch {
-      if (currentUserIdRef.current !== userId) return;
+      if (currentUserIdRef.current !== userId) return false;
       setSyncStatus('error');
       setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
-      // If offline on first login with no cached projects, still provide an editable fallback project
-      if (projectsRef.current.length === 0) {
+      if (projectsRef.current.length > 0) {
+        const nextIds = markProjectsPendingSync(projectsRef.current.map((p) => p.id));
+        setPendingSyncCount(nextIds.length);
+      } else {
         const fallback = [createEmptyDefaultProject()];
         skipNextAutoSyncRef.current = true;
         setProjects(fallback);
         setActiveProjectId(fallback[0].id);
       }
+      return false;
     }
   }, []);
 
@@ -431,7 +465,7 @@ export const App: React.FC = () => {
     setPendingInvites([]);
   }, []);
 
-  const hydrateUserLocalCache = useCallback((userId: string) => {
+  const hydrateUserLocalCache = useCallback((userId: string, ensureNonEmpty = false) => {
     const cached = loadProjectsFromStorage(userId, []);
     if (cached.length > 0) {
       skipNextAutoSyncRef.current = true;
@@ -441,8 +475,23 @@ export const App: React.FC = () => {
       setActiveProjectId(
         savedActive && cached.some((p) => p.id === savedActive) ? savedActive : cached[0].id
       );
+    } else if (ensureNonEmpty) {
+      const fallback = [createEmptyDefaultProject()];
+      skipNextAutoSyncRef.current = true;
+      projectsRef.current = fallback;
+      setProjects(fallback);
+      setActiveProjectId(fallback[0].id);
     }
   }, []);
+
+  const handleContinueOffline = useCallback(() => {
+    const fallback = getOfflineFallbackUser();
+    const offlineUser = { id: fallback.id, email: fallback.email } as User;
+    currentUserIdRef.current = fallback.id;
+    setUser(offlineUser);
+    hydrateUserLocalCache(fallback.id, true);
+    showToast('وارد حالت آفلاین شدید — تغییرات روی دستگاه ذخیره می‌شود');
+  }, [hydrateUserLocalCache, showToast]);
 
   const handleFullSignOutAndLock = useCallback(async () => {
     if (isLocking) return;
@@ -450,20 +499,36 @@ export const App: React.FC = () => {
     const activeUserId = currentUserIdRef.current ?? user?.id ?? null;
     try {
       // Best-effort sync of any pending cloud edits before wiping & locking
-      if (activeUserId && projectsRef.current.length > 0 && hasInitialSyncCompletedRef.current) {
+      if (
+        activeUserId &&
+        !isOfflineLocalUser({ id: activeUserId }) &&
+        isOnlineRef.current &&
+        projectsRef.current.length > 0 &&
+        hasInitialSyncCompletedRef.current
+      ) {
         await Promise.race([
           upsertCloudProjects(activeUserId, projectsRef.current).catch(() => {}),
           new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
         ]);
       }
+      clearCachedUser();
+      clearAllPendingSync();
+      setPendingSyncCount(0);
       currentUserIdRef.current = null;
       setIsPinLocked(false);
+      setUser(null);
       wipeSessionData(activeUserId);
-      await supabase.auth.signOut();
+      if (!isOfflineLocalUser({ id: activeUserId })) {
+        await supabase.auth.signOut();
+      }
     } catch {
       // Even if signOut network call fails, local cache & memory are already wiped
+      clearCachedUser();
+      clearAllPendingSync();
+      setPendingSyncCount(0);
       currentUserIdRef.current = null;
       setIsPinLocked(false);
+      setUser(null);
       wipeSessionData(activeUserId);
     } finally {
       setIsLocking(false);
@@ -483,22 +548,46 @@ export const App: React.FC = () => {
     let mounted = true;
     runOneTimeV84FreshReset();
 
-    supabase.auth
-      .getSession()
+    const restoreOfflineCachedUser = (): boolean => {
+      const cached = loadCachedUser();
+      if (!cached) return false;
+      const offlineUser = { id: cached.id, email: cached.email } as User;
+      currentUserIdRef.current = cached.id;
+      setUser(offlineUser);
+      hydrateUserLocalCache(cached.id, true);
+      return true;
+    };
+
+    const sessionPromise = Promise.race([
+      supabase.auth.getSession(),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(() => reject(new Error('SESSION_TIMEOUT')), 4000)
+      ),
+    ]);
+
+    sessionPromise
       .then(({ data }) => {
         if (!mounted) return;
         const currentUser = data.session?.user ?? null;
-        setUser(currentUser);
         if (currentUser) {
+          saveCachedUser(currentUser);
+          setUser(currentUser);
           currentUserIdRef.current = currentUser.id;
-          hydrateUserLocalCache(currentUser.id);
-          void performCloudSync(currentUser.id, currentUser.email);
+          const offlineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+          hydrateUserLocalCache(currentUser.id, offlineNow);
+          if (!offlineNow) {
+            void performCloudSync(currentUser.id, currentUser.email);
+          }
+        } else if (typeof navigator !== 'undefined' && !navigator.onLine && restoreOfflineCachedUser()) {
+          // Resumed cached offline session automatically
         } else {
           currentUserIdRef.current = null;
+          setUser(null);
         }
       })
       .catch(() => {
-        if (mounted) {
+        if (!mounted) return;
+        if (!restoreOfflineCachedUser()) {
           currentUserIdRef.current = null;
           setUser(null);
         }
@@ -509,7 +598,6 @@ export const App: React.FC = () => {
 
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const nextUser = session?.user ?? null;
-      setUser(nextUser);
 
       if (event === 'PASSWORD_RECOVERY') {
         setForcePasswordChange(true);
@@ -517,6 +605,8 @@ export const App: React.FC = () => {
       }
 
       if (nextUser) {
+        saveCachedUser(nextUser);
+        setUser(nextUser);
         if (currentUserIdRef.current !== nextUser.id) {
           currentUserIdRef.current = nextUser.id;
           hydrateUserLocalCache(nextUser.id);
@@ -524,10 +614,16 @@ export const App: React.FC = () => {
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
           void performCloudSync(nextUser.id, nextUser.email);
         }
-      } else {
+      } else if (event === 'SIGNED_OUT') {
+        clearCachedUser();
+        clearAllPendingSync();
+        setPendingSyncCount(0);
+        setUser(null);
         const prevUserId = currentUserIdRef.current;
         currentUserIdRef.current = null;
         wipeSessionData(prevUserId);
+      } else if (typeof navigator !== 'undefined' && !navigator.onLine && loadCachedUser()) {
+        // Keep cached offline user intact while offline
       }
     });
 
@@ -544,17 +640,58 @@ export const App: React.FC = () => {
     }
   }, [user, pendingInviteToken, processPendingInviteToken]);
 
+  // Track live browser online/offline state and flush pending sync when reconnected
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      isOnlineRef.current = true;
+      const uid = currentUserIdRef.current;
+      if (uid && !isOfflineLocalUser({ id: uid })) {
+        const cachedEmail = user?.email ?? loadCachedUser()?.email ?? null;
+        const hadPending = getPendingSyncProjectIds().length > 0 || !hasInitialSyncCompletedRef.current;
+        void performCloudSync(uid, cachedEmail).then((ok) => {
+          if (ok && hadPending) {
+            showToast('اینترنت وصل شد — تغییرات با سرور همگام‌سازی شد', 3500);
+          }
+        });
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      isOnlineRef.current = false;
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [performCloudSync, showToast, user?.email]);
+
   // Debounced automatic cloud sync on project edits while signed in
   useEffect(() => {
-    if (!user || !hasInitialSyncCompletedRef.current) return;
+    if (!user || isOfflineLocalUser(user)) return;
     if (skipNextAutoSyncRef.current) {
       skipNextAutoSyncRef.current = false;
       return;
     }
 
+    if (!isOnlineRef.current) {
+      const nextIds = markProjectsPendingSync(projectsRef.current.map((p) => p.id));
+      setPendingSyncCount(nextIds.length);
+      return;
+    }
+
+    if (!hasInitialSyncCompletedRef.current) return;
+
     const activeUid = user.id;
     const timer = window.setTimeout(async () => {
       if (currentUserIdRef.current !== activeUid) return;
+      if (!isOnlineRef.current) {
+        const nextIds = markProjectsPendingSync(projectsRef.current.map((p) => p.id));
+        setPendingSyncCount(nextIds.length);
+        return;
+      }
       setSyncStatus('syncing');
       setSyncError(null);
       try {
@@ -562,15 +699,19 @@ export const App: React.FC = () => {
         if (currentUserIdRef.current !== activeUid) return;
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
+        clearAllPendingSync();
+        setPendingSyncCount(0);
       } catch {
         if (currentUserIdRef.current !== activeUid) return;
+        const nextIds = markProjectsPendingSync(projectsRef.current.map((p) => p.id));
+        setPendingSyncCount(nextIds.length);
         setSyncStatus('error');
         setSyncError('ذخیره خودکار در ابر با خطا مواجه شد.');
       }
     }, 1200);
 
     return () => window.clearTimeout(timer);
-  }, [projects, user]);
+  }, [projects, user, isOnline]);
 
   const mutateActiveProject = (
     updater: (proj: FamilyProject) => FamilyProject,
@@ -584,6 +725,9 @@ export const App: React.FC = () => {
     setProjects((prev) =>
       prev.map((p) => (p.id === activeProject.id ? updatedProject : p))
     );
+    if (!isOnlineRef.current && user && !isOfflineLocalUser(user)) {
+      setPendingSyncCount(markProjectPendingSync(activeProject.id).length);
+    }
     if (activity && user?.email && updatedProject.cloudId) {
       void logProjectActivity({
         project: updatedProject,
@@ -875,6 +1019,9 @@ export const App: React.FC = () => {
   const handleCreateBlankProject = (name: string, familyName?: string) => {
     const fresh = createNamedProject(name, familyName ?? '');
     setProjects((prev) => [fresh, ...prev]);
+    if (!isOnlineRef.current && user && !isOfflineLocalUser(user)) {
+      setPendingSyncCount(markProjectPendingSync(fresh.id).length);
+    }
     setActiveProjectId(fresh.id);
     setSelectedPersonId(null);
     setHighlightedPathIds(null);
@@ -885,12 +1032,18 @@ export const App: React.FC = () => {
     const target = projects.find((p) => p.id === id);
     if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
     setProjects((prev) => renameProjectInList(prev, id, newName));
+    if (!isOnlineRef.current && user && !isOfflineLocalUser(user)) {
+      setPendingSyncCount(markProjectPendingSync(id).length);
+    }
   };
 
   const handleClearProject = (id: string) => {
     const target = projects.find((p) => p.id === id);
     if (!target || !isProjectAdmin(user?.email, target.accessRole)) return;
     setProjects((prev) => prev.map((p) => (p.id === id ? clearProjectData(p) : p)));
+    if (!isOnlineRef.current && user && !isOfflineLocalUser(user)) {
+      setPendingSyncCount(markProjectPendingSync(id).length);
+    }
     setSelectedPersonId(null);
     setHighlightedPathIds(null);
   };
@@ -1058,6 +1211,8 @@ export const App: React.FC = () => {
           darkMode={darkMode}
           onToggleDark={() => setDarkMode((d) => !d)}
           hasPendingInvite={Boolean(pendingInviteToken)}
+          isOnline={isOnline}
+          onContinueOffline={handleContinueOffline}
           onRegisterBackHandler={handleRegisterAuthGateBack}
         />
         <UpdateBanner />
@@ -1112,7 +1267,7 @@ export const App: React.FC = () => {
         memberCount={activeProject.people.length}
         darkMode={darkMode}
         onToggleDark={() => setDarkMode((d) => !d)}
-        userEmail={user?.email ?? null}
+        userEmail={isOfflineLocalUser(user) ? null : (user?.email ?? null)}
         syncStatus={syncStatus}
         onOpenAuth={() => {
           setForcePasswordChange(false);
@@ -1124,6 +1279,9 @@ export const App: React.FC = () => {
         isLocking={isLocking}
         accessRole={activeProject.accessRole ?? 'owner'}
         pendingInviteCount={pendingInvites.length}
+        isOnline={isOnline}
+        isOfflineMode={isOfflineLocalUser(user)}
+        pendingSyncCount={pendingSyncCount}
       />
 
       {storageWarning && (
@@ -1406,7 +1564,7 @@ export const App: React.FC = () => {
           setAuthModalOpen(false);
           setForcePasswordChange(false);
         }}
-        user={user}
+        user={isOfflineLocalUser(user) ? null : user}
         forcePasswordChange={forcePasswordChange}
         syncStatus={syncStatus}
         lastSyncedAt={lastSyncedAt}

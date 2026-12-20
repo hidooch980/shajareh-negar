@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Person } from '../types/family';
+import { buildPatronymicChain } from '../utils/smartSearch';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeTreeLayout } from '../utils/layoutEngine';
 import {
@@ -893,6 +894,11 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   <div className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
                     {selectedPerson.fullName}
                   </div>
+                  {buildPatronymicChain(selectedPerson, people) && (
+                    <div className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 truncate">
+                      {buildPatronymicChain(selectedPerson, people)}
+                    </div>
+                  )}
                   <div className="text-[11px] text-stone-500 dark:text-stone-400">
                     {formatParentNames(people, selectedPerson)
                       ? `فرزند ${formatParentNames(people, selectedPerson)}`

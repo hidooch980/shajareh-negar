@@ -2,6 +2,7 @@ import { Person } from '../types/family';
 import { saveBlobFile } from './fileDownload';
 import { formatLifespan, getInitials, toPersianDigits } from './persian';
 import { getChildrenOf, getParentsOf, getSpousesOf } from './treeOps';
+import { buildPatronymicChain } from './smartSearch';
 
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1350;
@@ -85,6 +86,7 @@ export function generateMemberCardSvg(
   const children = getChildrenOf(people, person.id);
 
   const lifespan = formatLifespan(person.birthDate, person.deathDate, person.isAlive);
+  const patronymicChain = buildPatronymicChain(person, people);
   const initials = getInitials(person.fullName);
 
   // Build metadata pills (dates/places/occupation)
@@ -129,11 +131,13 @@ export function generateMemberCardSvg(
         <text x="540" y="${avatarY + 26}" text-anchor="middle" font-size="68" font-weight="800" fill="${accent}">${escapeXml(initials)}</text>
       </g>`;
 
-  // Name & nickname positions
-  const nameY = 505;
-  const nickY = person.nickname ? 556 : 505;
-  const lifespanY = person.nickname ? 604 : 558;
-  const metaStartY = lifespanY + 46;
+  // Name, patronymic chain & nickname positions
+  const nameY = 500;
+  let cursorY = nameY;
+  const chainY = patronymicChain ? (cursorY += 42) : cursorY;
+  const nickY = person.nickname ? (cursorY += 42) : cursorY;
+  const lifespanY = cursorY + 46;
+  const metaStartY = lifespanY + 44;
 
   const metaMarkup = metaItems
     .slice(0, 3)
@@ -222,8 +226,13 @@ export function generateMemberCardSvg(
   <!-- Portrait / Initials Emblem -->
   ${avatarMarkup}
 
-  <!-- Member Name & Nickname -->
+  <!-- Member Name, Patronymic Chain & Nickname -->
   <text x="540" y="${nameY}" text-anchor="middle" font-size="50" font-weight="800" fill="#1C1917">${escapeXml(person.fullName)}</text>
+  ${
+    patronymicChain
+      ? `<text x="540" y="${chainY}" text-anchor="middle" font-size="25" font-weight="700" fill="${emeraldDark}">${escapeXml(patronymicChain)}</text>`
+      : ''
+  }
   ${
     person.nickname
       ? `<text x="540" y="${nickY}" text-anchor="middle" font-size="30" font-weight="700" fill="#9A7228">${escapeXml(person.nickname)}</text>`
