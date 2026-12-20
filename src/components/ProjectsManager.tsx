@@ -16,6 +16,11 @@ import {
   Trash2,
   Upload,
   UserPlus,
+  Pencil,
+  Eraser,
+  Check,
+  X,
+  Sparkles,
 } from 'lucide-react';
 import { FamilyProject, Person, ProjectCollaborator } from '../types/family';
 import { ROLE_META } from '../utils/permissions';
@@ -33,9 +38,11 @@ interface ProjectsManagerProps {
   projects: FamilyProject[];
   activeProjectId: string;
   onSelectProject: (id: string) => void;
-  onCreateBlank: (name: string) => void;
+  onCreateBlank: (name: string, familyName?: string) => void;
   onImportProject: (project: FamilyProject) => void;
   onDeleteProject: (id: string) => void;
+  onRenameProject?: (id: string, newName: string) => void;
+  onClearProject?: (id: string) => void;
   onCsvImportPeople: (mergedPeople: Person[], addedCount: number) => void;
   userId?: string | null;
   userEmail: string | null;
@@ -58,6 +65,8 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   onCreateBlank,
   onImportProject,
   onDeleteProject,
+  onRenameProject,
+  onClearProject,
   onCsvImportPeople,
   userId = null,
   userEmail,
@@ -74,6 +83,11 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
 }) => {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
+  const [newFamilyName, setNewFamilyName] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClearId, setConfirmClearId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
@@ -139,10 +153,23 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = newName.trim() || 'شجره‌نامه خاندان من';
-    onCreateBlank(trimmed);
+    const surname = newFamilyName.trim();
+    const trimmed = newName.trim() || (surname ? `شجره‌نامه خاندان ${surname}` : 'شجره‌نامه خاندان من');
+    onCreateBlank(trimmed, surname);
     setNewName('');
-    setStatusMessage({ type: 'ok', text: `پروژه «${trimmed}» ساخته و فعال شد.` });
+    setNewFamilyName('');
+    setStatusMessage({ type: 'ok', text: `پروژه «${trimmed}» ساخته و باز شد.` });
+  };
+
+  const submitRename = (id: string) => {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setStatusMessage({ type: 'err', text: 'نام پروژه نمی‌تواند خالی باشد.' });
+      return;
+    }
+    onRenameProject?.(id, trimmed);
+    setRenamingId(null);
+    setStatusMessage({ type: 'ok', text: `نام پروژه به «${trimmed}» تغییر کرد.` });
   };
 
   const handleExportJson = async () => {
@@ -271,6 +298,43 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10 space-y-6">
+      {/* v8.6: Create new family tree — top of page */}
+      <form
+        onSubmit={handleCreate}
+        className="p-5 rounded-3xl bg-gradient-to-br from-emerald-50 to-ivory-50 dark:from-emerald-950/40 dark:to-stone-900 border-2 border-emerald-700/40 shadow-sm space-y-3"
+      >
+        <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-300 font-extrabold text-base">
+          <Sparkles className="w-5 h-5" />
+          ساخت شجره‌نامه جدید
+        </div>
+        <p className="text-xs text-stone-600 dark:text-stone-400">
+          یک پروژه کاملاً خالی بسازید؛ بلافاصله باز می‌شود و در فضای ابری ذخیره می‌شود.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input
+            type="text"
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="نام شجره‌نامه (مثلاً: شجره‌نامه خاندان ما)"
+            className="w-full px-3.5 py-3 text-base rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950"
+          />
+          <input
+            type="text"
+            value={newFamilyName}
+            onChange={(e) => setNewFamilyName(e.target.value)}
+            placeholder="نام خانوادگی خاندان (اختیاری)"
+            className="w-full px-3.5 py-3 text-base rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950"
+          />
+        </div>
+        <button
+          type="submit"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold shadow-sm"
+        >
+          <FilePlus2 className="w-4 h-4" />
+          ساخت و باز کردن
+        </button>
+      </form>
+
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
           پروژه‌ها، امنیت و پشتیبان‌گیری
@@ -356,33 +420,6 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
 
       {/* Quick actions: Create Blank / Load Sample / Backup & Restore */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <form
-          onSubmit={handleCreate}
-          className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 space-y-3"
-        >
-          <div className="flex items-center gap-2 text-emerald-900 dark:text-emerald-400 font-bold text-sm">
-            <FilePlus2 className="w-5 h-5" />
-            شروع شجره‌نامه خالی
-          </div>
-          <p className="text-xs text-stone-500 dark:text-stone-400">
-            یک پروژه کاملاً خالی برای ثبت شجره‌نامه خاندان خودتان ایجاد کنید.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="نام خاندان (مثلاً: خاندان رضایی)"
-              className="flex-1 px-3.5 py-2 text-sm rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-bold shrink-0"
-            >
-              ساخت
-            </button>
-          </div>
-        </form>
 
         <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 space-y-3">
           <div className="flex items-center gap-2 text-gold-700 dark:text-gold-400 font-bold text-sm">
@@ -492,6 +529,47 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
         />
       )}
 
+      {/* v8.6: Clear active project members */}
+      {activeProject && onClearProject && (activeProject.accessRole ?? 'owner') === 'owner' && (
+        <div className="p-4 rounded-3xl bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-900/60 space-y-2.5">
+          <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-bold text-sm">
+            <Eraser className="w-5 h-5" />
+            پاکسازی اعضای این پروژه
+          </div>
+          <p className="text-xs text-stone-500 dark:text-stone-400">
+            همه {toPersianDigits(activeProject.people.length)} عضو و {toPersianDigits((activeProject.gallery ?? []).length)} خاطره تصویری پروژه «{activeProject.name}» پاک می‌شود و پروژه خالی می‌ماند.
+          </p>
+          {confirmClearId === activeProject.id ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearProject(activeProject.id);
+                  setConfirmClearId(null);
+                  setStatusMessage({ type: 'ok', text: `همه اعضا و خاطرات پروژه «${activeProject.name}» پاک شد.` });
+                }}
+                className="flex-1 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
+              >
+                تأیید پاکسازی
+              </button>
+              <button type="button" onClick={() => setConfirmClearId(null)} className="flex-1 px-3 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold">
+                انصراف
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={activeProject.people.length === 0 && (activeProject.gallery ?? []).length === 0}
+              onClick={() => setConfirmClearId(activeProject.id)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-extrabold disabled:opacity-50"
+            >
+              <Eraser className="w-4 h-4" />
+              پاکسازی همه اعضا و خاطرات
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Saved projects list */}
       <div className="space-y-3">
         <h3 className="text-sm font-extrabold text-stone-700 dark:text-stone-300">
@@ -505,7 +583,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
             return (
               <div
                 key={proj.id}
-                className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                className={`p-4 rounded-2xl border transition-all flex flex-wrap items-center justify-between gap-3 ${
                   isActive
                     ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-700 shadow-xs'
                     : 'bg-white dark:bg-stone-900 border-ivory-300 dark:border-stone-800'
@@ -555,10 +633,27 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                       <UserPlus className="w-4 h-4" />
                     </button>
                   )}
-                  {isOwner && projects.length > 1 && (
+                  {isOwner && onRenameProject && renamingId !== proj.id && (
                     <button
                       type="button"
-                      onClick={() => onDeleteProject(proj.id)}
+                      onClick={() => {
+                        setRenamingId(proj.id);
+                        setRenameValue(proj.name);
+                        setConfirmDeleteId(null);
+                      }}
+                      title="تغییر نام"
+                      className="p-2 rounded-xl text-stone-600 dark:text-stone-300 hover:bg-ivory-100 dark:hover:bg-stone-800"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
+                  {isOwner && confirmDeleteId !== proj.id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteId(proj.id);
+                        setRenamingId(null);
+                      }}
                       title="حذف پروژه"
                       className="p-2 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                     >
@@ -566,6 +661,54 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
                     </button>
                   )}
                 </div>
+                {renamingId === proj.id && (
+                  <div className="basis-full w-full flex gap-2 mt-2">
+                    <input
+                      type="text"
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          submitRename(proj.id);
+                        }
+                      }}
+                      className="flex-1 min-w-0 px-3 py-2 text-base rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950"
+                    />
+                    <button type="button" onClick={() => submitRename(proj.id)} className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-800 text-white text-xs font-bold">
+                      <Check className="w-4 h-4" />
+                      ذخیره نام
+                    </button>
+                    <button type="button" onClick={() => setRenamingId(null)} className="p-2 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-600 dark:text-stone-300">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                {confirmDeleteId === proj.id && (
+                  <div className="basis-full w-full mt-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
+                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                      پروژه «{proj.name}» با {toPersianDigits(proj.people.length)} عضو از گوشی و فضای ابری حذف شود؟ این کار برگشت‌پذیر نیست.
+                      {projects.length === 1 ? ' (چون آخرین پروژه است، یک شجره‌نامه خالی جدید جایگزین می‌شود.)' : ''}
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeleteProject(proj.id);
+                          setConfirmDeleteId(null);
+                          setStatusMessage({ type: 'ok', text: `پروژه «${proj.name}» حذف شد.` });
+                        }}
+                        className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
+                      >
+                        تأیید حذف
+                      </button>
+                      <button type="button" onClick={() => setConfirmDeleteId(null)} className="flex-1 px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold">
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}

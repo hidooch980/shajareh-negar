@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, ImageDown, Loader2, MapPin, Plus, Search, Users } from 'lucide-react';
+import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, ImageDown, Loader2, MapPin, Plus, Search, Trash2, Users } from 'lucide-react';
 import { Person } from '../types/family';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeGenerations, formatParentNames } from '../utils/treeOps';
@@ -20,6 +20,7 @@ interface MembersDirectoryProps {
   onOpenKinship: () => void;
   onOpenCsvImport: () => void;
   onOpenBatchAdd?: () => void;
+  onDeletePerson?: (person: Person) => void;
   projectTitle?: string;
   permissions?: ProjectPermissions;
 }
@@ -32,10 +33,12 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   onOpenKinship,
   onOpenCsvImport,
   onOpenBatchAdd,
+  onDeletePerson,
   projectTitle = 'شجره‌نامه خانوادگی',
   permissions,
 }) => {
   const perms = permissions ?? getProjectPermissions('owner');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'alive' | 'deceased'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
@@ -114,10 +117,10 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
           {perms.canAddRootPerson && (
             <button
               onClick={onAddRootPerson}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-bold shadow-sm"
+              className="flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold shadow-md"
             >
               <Plus className="w-4 h-4" />
-              افزودن عضو
+              افزودن عضو جدید
             </button>
           )}
         </div>
@@ -296,7 +299,44 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                       {perms.canEditPersonStructure(people, p.id) ? 'ویرایش' : 'خاطرات'}
                     </button>
                   )}
+                  {onDeletePerson && perms.canEditPersonStructure(people, p.id) && confirmDeleteId !== p.id && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(p.id)}
+                      title="حذف عضو"
+                      className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-semibold"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      حذف
+                    </button>
+                  )}
                 </div>
+                {onDeletePerson && confirmDeleteId === p.id && (
+                  <div className="mt-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 space-y-2">
+                    <p className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                      «{p.fullName}» از شجره‌نامه حذف شود؟ پیوندهای خانوادگی او هم برداشته می‌شود.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onDeletePerson(p);
+                          setConfirmDeleteId(null);
+                        }}
+                        className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
+                      >
+                        تأیید حذف
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="flex-1 px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold"
+                      >
+                        انصراف
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}

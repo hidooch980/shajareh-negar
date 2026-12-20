@@ -12,7 +12,6 @@ import {
 } from './types/family';
 import {
   clearUserStorage,
-  createEmptyProject,
   loadActiveProjectId,
   loadProjectsFromStorage,
   stripSampleData,
@@ -24,6 +23,7 @@ import {
   saveProjectsToStorage,
   saveThemePreference,
 } from './utils/storage';
+import { clearProjectData, createNamedProject, deleteProjectFromList, renameProjectInList } from './utils/projectOps';
 import {
   addParent,
   createPersonWithRelations,
@@ -854,13 +854,27 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleCreateBlankProject = (name: string) => {
-    const fresh = createEmptyProject(name);
+  const handleCreateBlankProject = (name: string, familyName?: string) => {
+    const fresh = createNamedProject(name, familyName ?? '');
     setProjects((prev) => [fresh, ...prev]);
     setActiveProjectId(fresh.id);
     setSelectedPersonId(null);
     setHighlightedPathIds(null);
     setActiveTab('tree');
+  };
+
+  const handleRenameProject = (id: string, newName: string) => {
+    const target = projects.find((p) => p.id === id);
+    if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
+    setProjects((prev) => renameProjectInList(prev, id, newName));
+  };
+
+  const handleClearProject = (id: string) => {
+    const target = projects.find((p) => p.id === id);
+    if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
+    setProjects((prev) => prev.map((p) => (p.id === id ? clearProjectData(p) : p)));
+    setSelectedPersonId(null);
+    setHighlightedPathIds(null);
   };
 
   const handleImportProject = (imported: FamilyProject) => {
@@ -877,15 +891,10 @@ export const App: React.FC = () => {
 
   const handleDeleteProject = (id: string) => {
     const target = projects.find((p) => p.id === id);
-    if (target?.accessRole && target.accessRole !== 'owner') return;
-    setProjects((prev) => {
-      const next = prev.filter((p) => p.id !== id);
-      if (next.length === 0) return [createEmptyDefaultProject()];
-      if (activeProjectId === id) {
-        setActiveProjectId(next[0].id);
-      }
-      return next;
-    });
+    if (!target || (target.accessRole && target.accessRole !== 'owner')) return;
+    const result = deleteProjectFromList(projects, id, activeProject?.id ?? id);
+    setProjects(result.projects);
+    setActiveProjectId(result.activeProjectId);
     if (user) {
       void deleteCloudProject(user.id, id).catch(() => {
         // Ignore background cloud delete error gracefully
@@ -1225,6 +1234,7 @@ export const App: React.FC = () => {
             onOpenKinship={() => setKinshipModal({ open: true, initialId: selectedPersonId })}
             onOpenCsvImport={() => setActiveTab('projects')}
             onOpenBatchAdd={() => setBatchAddModal({ open: true, initialParentId: selectedPersonId })}
+            onDeletePerson={handleDeletePerson}
             projectTitle={activeProject.name}
             permissions={activePermissions}
           />
@@ -1265,6 +1275,8 @@ export const App: React.FC = () => {
             onCreateBlank={handleCreateBlankProject}
             onImportProject={handleImportProject}
             onDeleteProject={handleDeleteProject}
+            onRenameProject={handleRenameProject}
+            onClearProject={handleClearProject}
             onCsvImportPeople={(mergedPeople) => {
               if (!activePermissions.canImportCsv) return;
               mutateActiveProject((proj) => ({ ...proj, people: mergedPeople }));
