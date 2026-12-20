@@ -3,6 +3,7 @@ import {
   Baby,
   ChevronsUpDown,
   Edit3,
+  Frame,
   GitBranch,
   Heart,
   ImageDown,
@@ -12,6 +13,7 @@ import {
   Network,
   Plus,
   Search,
+  Share2,
   Sparkles,
   Trash2,
   UserPlus,
@@ -56,6 +58,8 @@ interface TreeCanvasProps {
   onClanFilterChange?: (clanKey: string) => void;
   onOpenKinship: (initialPersonId?: string | null) => void;
   onOpenBatchAdd?: (initialParentId?: string | null) => void;
+  onOpenShareLink?: () => void;
+  onOpenPoster?: () => void;
   projectId?: string;
   projectTitle?: string;
   permissions?: ProjectPermissions;
@@ -96,6 +100,8 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   onClanFilterChange,
   onOpenKinship,
   onOpenBatchAdd,
+  onOpenShareLink,
+  onOpenPoster,
   projectId,
   projectTitle = 'شجره‌نامه خانوادگی',
   permissions,
@@ -739,6 +745,31 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             <GitBranch className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">مسیر خویشاوندی</span>
           </button>
+
+          {onOpenPoster && (
+            <button
+              type="button"
+              onClick={onOpenPoster}
+              title="ساخت پوستر دیواری چاپی A3 و A1 (SVG / PNG / PDF)"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-emerald-900 dark:text-emerald-300 border border-ivory-300 dark:border-stone-700 text-xs font-bold shrink-0"
+            >
+              <Frame className="w-3.5 h-3.5 text-gold-600 dark:text-gold-400" />
+              <span className="hidden md:inline">پوستر دیواری A3/A1</span>
+              <span className="md:hidden">پوستر</span>
+            </button>
+          )}
+
+          {onOpenShareLink && (
+            <button
+              type="button"
+              onClick={onOpenShareLink}
+              title="لینک اشتراک‌گذاری فقط‌خواندنی با حفظ حریم خصوصی"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 text-emerald-950 dark:text-gold-300 border border-gold-500/40 text-xs font-bold shrink-0 transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5 text-gold-700 dark:text-gold-400" />
+              <span className="hidden lg:inline">لینک اشتراک‌گذاری</span>
+            </button>
+          )}
 
           {perms.canAddRootPerson && onOpenBatchAdd && (
             <button

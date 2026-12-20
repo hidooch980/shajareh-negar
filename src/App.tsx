@@ -84,6 +84,14 @@ import { isBiometricEnabled } from './utils/biometricAuth';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
 import { ActivityLogModal } from './components/ActivityLogModal';
 import { UpdateBanner } from './components/UpdateBanner';
+import { ShareLinkModal } from './components/ShareLinkModal';
+import { PosterModal } from './components/PosterModal';
+import {
+  decodeSharePayload,
+  extractShareToken,
+  SharedTreePayload,
+  sharedPayloadToProject,
+} from './utils/shareLink';
 import {
   hideNativeSplashScreen,
   registerAndroidBackHandler,
@@ -135,6 +143,13 @@ export const App: React.FC = () => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
   const [activityLogModalOpen, setActivityLogModalOpen] = useState(false);
+  const [shareLinkModalOpen, setShareLinkModalOpen] = useState(false);
+  const [posterModalOpen, setPosterModalOpen] = useState(false);
+  const [sharedPayload, setSharedPayload] = useState<SharedTreePayload | null>(null);
+  const [sharedProject, setSharedProject] = useState<FamilyProject | null>(null);
+  const [shareHashLoading, setShareHashLoading] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? Boolean(extractShareToken(window.location.hash)) : false
+  );
   const [exitToast, setExitToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((message: string, durationMs = 2800) => {
@@ -189,14 +204,74 @@ export const App: React.FC = () => {
   const hasInitialSyncCompletedRef = useRef(false);
   const acceptingTokenRef = useRef(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+
+    const loadFromHash = async () => {
+      const token = extractShareToken(window.location.hash);
+      if (!token) {
+        if (!cancelled) {
+          setShareHashLoading(false);
+        }
+        return;
+      }
+      if (!cancelled) setShareHashLoading(true);
+      const decoded = await decodeSharePayload(window.location.hash);
+      if (cancelled) return;
+      if (decoded) {
+        setSharedPayload(decoded);
+        setSharedProject(sharedPayloadToProject(decoded));
+        setActiveTab((prev) => (prev === 'projects' ? 'tree' : prev));
+        setSelectedPersonId(null);
+        setHighlightedKinshipPath(null);
+      }
+      setShareHashLoading(false);
+    };
+
+    void loadFromHash();
+    const onHashChange = () => {
+      void loadFromHash();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
+  const handleExitSharedMode = useCallback(() => {
+    setSharedPayload(null);
+    setSharedProject(null);
+    setSelectedPersonId(null);
+    setHighlightedKinshipPath(null);
+    if (typeof window !== 'undefined') {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        window.location.hash = '';
+      }
+    }
+  }, []);
+
+  const isSharedReadOnly = Boolean(sharedProject);
+
   const activeProject = useMemo(
-    () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
-    [projects, activeProjectId]
+    () => sharedProject ?? (projects.find((p) => p.id === activeProjectId) ?? projects[0]),
+    [sharedProject, projects, activeProjectId]
   );
 
   const activePermissions = useMemo(
-    () => getProjectPermissions(activeProject?.accessRole ?? 'owner', activeProject?.branchRootId),
-    [activeProject?.accessRole, activeProject?.branchRootId]
+    () =>
+      isSharedReadOnly
+        ? getProjectPermissions('viewer')
+        : getProjectPermissions(activeProject?.accessRole ?? 'owner', activeProject?.branchRootId),
+    [isSharedReadOnly, activeProject?.accessRole, activeProject?.branchRootId]
+  );
+
+  const solarRemindersSummary = useMemo(
+    () => buildSolarReminders(activeProject?.people ?? []),
+    [activeProject?.people]
   );
 
   useEffect(() => {
@@ -1236,8 +1311,28 @@ export const App: React.FC = () => {
     };
   }, [modalState, activeProject, activePermissions]);
 
+  if (shareHashLoading) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-[100dvh] w-full flex flex-col items-center justify-center px-6 bg-gradient-to-b from-emerald-950 via-emerald-950 to-stone-950 text-ivory-50"
+      >
+        <div className="w-20 h-20 rounded-3xl p-1 bg-gradient-to-br from-gold-400 via-gold-500 to-emerald-700 shadow-2xl mb-5">
+          <div className="w-full h-full rounded-[20px] overflow-hidden bg-emerald-950">
+            <img src="./icon.svg" alt="شجره‌نگار" className="w-full h-full object-cover" />
+          </div>
+        </div>
+        <h1 className="text-xl font-black tracking-tight text-ivory-50 mb-2">شجره‌نگار</h1>
+        <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-900/70 border border-gold-400/35 text-xs font-bold text-gold-300">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>در حال باز کردن شجره‌نامه اشتراک‌گذاری‌شده...</span>
+        </div>
+      </div>
+    );
+  }
+
   // 1. Initial session verification screen — zero family data mounted
-  if (authChecking) {
+  if (!isSharedReadOnly && authChecking) {
     return (
       <div
         dir="rtl"
@@ -1258,7 +1353,7 @@ export const App: React.FC = () => {
   }
 
   // 2. Mandatory full-screen Login Gate — zero family data in DOM when unauthenticated
-  if (!user) {
+  if (!isSharedReadOnly && !user) {
     return (
       <>
         <AuthGateScreen
@@ -1269,13 +1364,28 @@ export const App: React.FC = () => {
           onContinueOffline={handleContinueOffline}
           onRegisterBackHandler={handleRegisterAuthGateBack}
         />
-        <UpdateBanner />
+        {!isSharedReadOnly && (
+        <ShareLinkModal
+          isOpen={shareLinkModalOpen}
+          onClose={() => setShareLinkModalOpen(false)}
+          project={activeProject}
+        />
+      )}
+
+      <PosterModal
+        isOpen={posterModalOpen}
+        onClose={() => setPosterModalOpen(false)}
+        project={activeProject}
+        people={activeProject.people}
+      />
+
+      <UpdateBanner />
       </>
     );
   }
 
   // 2.5. Quick PIN Lock Screen — zero family data in DOM while locked
-  if (isPinLocked) {
+  if (!isSharedReadOnly && isPinLocked && user) {
     return (
       <PinLockScreen
         userId={user.id}
@@ -1309,10 +1419,6 @@ export const App: React.FC = () => {
   }
 
   const consistencyIssueCount = activeProject.people.length > 0 ? analyzeTreeConsistency(activeProject.people).counts.total : 0;
-  const solarRemindersSummary = useMemo(
-    () => buildSolarReminders(activeProject.people),
-    [activeProject.people]
-  );
 
   const activeBranchRootPerson = activeProject.branchRootId
     ? activeProject.people.find((p) => p.id === activeProject.branchRootId)
@@ -1349,7 +1455,36 @@ export const App: React.FC = () => {
           setInsightsInitialSubTab('reminders');
           setActiveTab('insights');
         }}
+        onOpenShareLink={!isSharedReadOnly ? () => setShareLinkModalOpen(true) : undefined}
+        isReadOnlyShared={isSharedReadOnly}
       />
+
+      {isSharedReadOnly && (
+        <div className="no-print bg-gradient-to-l from-emerald-900 via-emerald-800 to-emerald-900 text-ivory-50 border-b border-gold-400/50 px-3 sm:px-6 py-2.5 shadow-sm">
+          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <div className="flex flex-wrap items-center gap-2 font-bold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gold-500/20 border border-gold-400/50 text-gold-300 text-[11px] font-extrabold">
+                حالت فقط‌خواندنی
+              </span>
+              <span>
+                حالت فقط‌خواندنی — شجره‌نامه اشتراک‌گذاری‌شده: {activeProject.name}
+              </span>
+              {sharedPayload && sharedPayload.maskedCount > 0 && (
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-emerald-100">
+                  اطلاعات {toPersianDigits(sharedPayload.maskedCount)} نفر در قید حیات محافظت‌شده است
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={handleExitSharedMode}
+              className="px-3.5 py-1.5 rounded-xl bg-gold-500 hover:bg-gold-600 text-emerald-950 text-xs font-extrabold shadow-sm transition-colors"
+            >
+              خروج و ورود به برنامه من
+            </button>
+          </div>
+        </div>
+      )}
 
       {storageWarning && (
         <div className="no-print max-w-5xl mx-auto px-3 sm:px-6 pt-3">
@@ -1413,7 +1548,7 @@ export const App: React.FC = () => {
       )}
 
       {/* Shared project role & branch indicator bar */}
-      {activeProject.accessRole && activeProject.accessRole !== 'owner' && (
+      {!isSharedReadOnly && activeProject.accessRole && activeProject.accessRole !== 'owner' && (
         <div className="no-print bg-ivory-100/90 dark:bg-stone-900/90 border-b border-ivory-300 dark:border-stone-800 px-4 py-1.5 text-xs">
           <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1457,7 +1592,9 @@ export const App: React.FC = () => {
             activeClanFilter={treeClanFilter}
             onClanFilterChange={setTreeClanFilter}
             onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
-            onOpenBatchAdd={(initialParentId) => setBatchAddModal({ open: true, initialParentId })}
+            onOpenBatchAdd={!isSharedReadOnly ? (initialParentId) => setBatchAddModal({ open: true, initialParentId }) : undefined}
+            onOpenShareLink={!isSharedReadOnly ? () => setShareLinkModalOpen(true) : undefined}
+            onOpenPoster={() => setPosterModalOpen(true)}
             projectId={activeProject.id}
             projectTitle={activeProject.name}
             permissions={activePermissions}
@@ -1520,11 +1657,18 @@ export const App: React.FC = () => {
             people={activeProject.people}
             gallery={activeProject.gallery ?? []}
             settings={activeProject.bookSettings}
-            onUpdateSettings={handleUpdateBookSettings}
+            onUpdateSettings={(next) => {
+              if (isSharedReadOnly) {
+                setSharedProject((prev) => (prev ? { ...prev, bookSettings: next } : prev));
+                return;
+              }
+              handleUpdateBookSettings(next);
+            }}
             onOpenMigrationMap={() => {
               setInsightsInitialSubTab('map');
               setActiveTab('insights');
             }}
+            onOpenPoster={() => setPosterModalOpen(true)}
           />
         )}
 

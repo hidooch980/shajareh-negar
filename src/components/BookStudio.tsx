@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Frame,
   GitBranch,
   Hourglass,
   Image as ImageIcon,
@@ -35,6 +36,7 @@ interface BookStudioProps {
   settings: BookSettings;
   onUpdateSettings: (next: BookSettings) => void;
   onOpenMigrationMap?: () => void;
+  onOpenPoster?: () => void;
 }
 
 const COVER_THEMES: { id: CoverTheme; name: string; desc: string; swatch: string }[] = [
@@ -83,6 +85,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   settings,
   onUpdateSettings,
   onOpenMigrationMap,
+  onOpenPoster,
 }) => {
   const layout = useMemo(() => computeTreeLayout(people), [people]);
   const compiled = useMemo(() => compileBook(people, settings, gallery), [people, settings, gallery]);
@@ -310,6 +313,16 @@ export const BookStudio: React.FC<BookStudioProps> = ({
             <Download className="w-4 h-4" />
             فایل SVG
           </button>
+          {onOpenPoster && (
+            <button
+              type="button"
+              onClick={onOpenPoster}
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gold-500/25 hover:bg-gold-500/35 text-gold-200 text-xs sm:text-sm font-extrabold border border-gold-400/45 transition-colors"
+            >
+              <Frame className="w-4 h-4" />
+              پوستر دیواری A3/A1
+            </button>
+          )}
         </div>
       </div>
 

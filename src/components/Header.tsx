@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   Moon,
+  Share2,
   ShieldCheck,
   Sun,
   UserPlus,
@@ -44,6 +45,8 @@ interface HeaderProps {
   todayReminderCount?: number;
   upcomingReminderCount?: number;
   onOpenReminders?: () => void;
+  onOpenShareLink?: () => void;
+  isReadOnlyShared?: boolean;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
@@ -77,7 +80,10 @@ export const Header: React.FC<HeaderProps> = ({
   todayReminderCount = 0,
   upcomingReminderCount = 0,
   onOpenReminders,
+  onOpenShareLink,
+  isReadOnlyShared = false,
 }) => {
+  const visibleTabs = isReadOnlyShared ? TABS.filter((t) => t.id !== 'projects') : TABS;
   return (
     <>
       <header className="no-print sticky top-0 z-30 pt-[env(safe-area-inset-top)] border-b border-ivory-300/80 dark:border-stone-800 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md">
@@ -92,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۹.۵
+                  نسخه ۹.۶
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -102,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           <nav className="hidden md:flex items-center gap-1 bg-ivory-100/90 dark:bg-stone-900 p-1 rounded-2xl border border-ivory-300/70 dark:border-stone-800">
-            {TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -172,6 +178,19 @@ export const Header: React.FC<HeaderProps> = ({
                 )}
               </div>
             )}
+            {!isReadOnlyShared && onOpenShareLink && (
+              <button
+                type="button"
+                onClick={onOpenShareLink}
+                title="ساخت لینک اشتراک‌گذاری فقط‌خواندنی با حفظ حریم خصوصی"
+                className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold border border-gold-500/45 bg-gold-500/15 text-emerald-950 dark:text-gold-300 hover:bg-gold-500/25 transition-colors"
+              >
+                <Share2 className="w-4 h-4 text-gold-700 dark:text-gold-400" />
+                <span className="hidden lg:inline">لینک اشتراک‌گذاری</span>
+              </button>
+            )}
+            {!isReadOnlyShared && (
+            <>
             <button
               onClick={onOpenActivityLog}
               title="تاریخچه تغییرات و گزارش راوی‌ها"
@@ -238,6 +257,8 @@ export const Header: React.FC<HeaderProps> = ({
               )}
               <span className="hidden xl:inline">قفل فوری</span>
             </button>
+            </>
+            )}
 
             <button
               onClick={onToggleDark}
@@ -252,8 +273,8 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Android/Mobile thumb-friendly 6-item bottom bar */}
       <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md border-t border-ivory-300 dark:border-stone-800 px-1 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
-        <div className="grid grid-cols-6 gap-0.5">
-          {TABS.map((tab) => {
+        <div className={isReadOnlyShared ? "grid grid-cols-5 gap-0.5" : "grid grid-cols-6 gap-0.5"}>
+          {visibleTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
