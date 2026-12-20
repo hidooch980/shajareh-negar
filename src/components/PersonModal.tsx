@@ -17,12 +17,15 @@ import {
   childSurnameFor,
   composeFullName,
   deriveLastName,
+  resolveFatherClan,
   resolveFatherLastName,
+  shouldAutoFillField,
   shouldAutoFillLastName,
   splitFullName,
 } from '../utils/surnameInherit';
 import { WIZARD_STEPS, WIZARD_STEP_COUNT, nextStep, validateStep } from '../utils/wizardSteps';
 import { toPersianDigits } from '../utils/persian';
+import { extractUniqueClans, extractUniqueSubBranches } from '../utils/smartSearch';
 
 export interface PersonFormValues {
   fullName: string;
@@ -32,6 +35,8 @@ export interface PersonFormValues {
   birthDate: string;
   birthPlace: string;
   residence: string;
+  clan: string;
+  subBranch: string;
   isAlive: boolean;
   deathDate: string;
   deathPlace: string;
@@ -94,6 +99,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [lastName, setLastName] = useState('');
   const [autoFilledLastName, setAutoFilledLastName] = useState<string | null>(null);
   const [residence, setResidence] = useState('');
+  const [clan, setClan] = useState('');
+  const [subBranch, setSubBranch] = useState('');
+  const [autoFilledClan, setAutoFilledClan] = useState<string | null>(null);
+  const [autoFilledSubBranch, setAutoFilledSubBranch] = useState<string | null>(null);
   const [step, setStep] = useState(0);
   const [newSpouses, setNewSpouses] = useState<(WizardSpouseDraft & { key: string })[]>([]);
   const [newChildren, setNewChildren] = useState<(WizardChildDraft & { key: string })[]>([]);
@@ -183,6 +192,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
         setAutoFilledLastName(null);
       }
       setResidence(initialPerson.residence ?? '');
+      setClan(initialPerson.clan ?? '');
+      setSubBranch(initialPerson.subBranch ?? '');
+      setAutoFilledClan(null);
+      setAutoFilledSubBranch(null);
       setNickname(initialPerson.nickname ?? '');
       setGender(initialPerson.gender);
       setBirthDate(initialPerson.birthDate ?? '');
@@ -214,6 +227,11 @@ export const PersonModal: React.FC<PersonModalProps> = ({
         setFirstName('');
         setLastName(inherited);
         setAutoFilledLastName(inherited || null);
+        const inheritedClan = resolveFatherClan(defaultFatherId || undefined, people);
+        setClan(inheritedClan.clan);
+        setSubBranch(inheritedClan.subBranch);
+        setAutoFilledClan(inheritedClan.clan || null);
+        setAutoFilledSubBranch(inheritedClan.subBranch || null);
       }
       setResidence('');
       setNickname('');
@@ -246,6 +264,9 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, sessionKey]);
 
+  const uniqueClans = useMemo(() => extractUniqueClans(people), [people]);
+  const uniqueSubBranches = useMemo(() => extractUniqueSubBranches(people, clan || undefined), [people, clan]);
+
   if (!isOpen) return null;
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -266,6 +287,15 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     if (fl && shouldAutoFillLastName(lastName, autoFilledLastName)) {
       setLastName(fl);
       setAutoFilledLastName(fl);
+    }
+    const fc = resolveFatherClan(id || undefined, people);
+    if (fc.clan && shouldAutoFillField(clan, autoFilledClan)) {
+      setClan(fc.clan);
+      setAutoFilledClan(fc.clan);
+    }
+    if (fc.subBranch && shouldAutoFillField(subBranch, autoFilledSubBranch)) {
+      setSubBranch(fc.subBranch);
+      setAutoFilledSubBranch(fc.subBranch);
     }
   };
 
@@ -356,6 +386,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       fullName: composeFullName(firstName, finalLast),
       lastName: finalLast,
       residence: residence.trim(),
+      clan: clan.trim(),
+      subBranch: subBranch.trim(),
       newSpouses: isNarratorOnly
         ? []
         : newSpouses
@@ -614,7 +646,55 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           </div>
 
-          
+          {/* Clan & Sub-branch (طایفه و تیره) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                طایفه
+                {autoFilledClan && clan.trim() === autoFilledClan.trim() && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    از پدر
+                  </span>
+                )}
+              </label>
+              <input
+                type="text"
+                list="shajareh-clans-datalist"
+                value={clan}
+                onChange={(e) => setClan(e.target.value)}
+                placeholder="مثلاً: طایفه ملازهی"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+              />
+              <datalist id="shajareh-clans-datalist">
+                {uniqueClans.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                تیره / شاخه
+                {autoFilledSubBranch && subBranch.trim() === autoFilledSubBranch.trim() && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    از پدر
+                  </span>
+                )}
+              </label>
+              <input
+                type="text"
+                list="shajareh-subbranches-datalist"
+                value={subBranch}
+                onChange={(e) => setSubBranch(e.target.value)}
+                placeholder="مثلاً: تیره حاجی‌محمد"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+              />
+              <datalist id="shajareh-subbranches-datalist">
+                {uniqueSubBranches.map((sb) => (
+                  <option key={sb} value={sb} />
+                ))}
+              </datalist>
+            </div>
+          </div>
           </fieldset>
           )}
 

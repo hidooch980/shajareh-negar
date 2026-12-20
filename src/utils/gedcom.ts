@@ -183,6 +183,12 @@ export function exportProjectToGedcom(project: FamilyProject): string {
       }
     }
 
+    if (person.clan?.trim()) {
+      lines.push(`1 _CLAN ${sanitizeSingleLine(person.clan)}`);
+    }
+    if (person.subBranch?.trim()) {
+      lines.push(`1 _SUBB ${sanitizeSingleLine(person.subBranch)}`);
+    }
     if (person.occupation?.trim()) {
       lines.push(`1 OCCU ${sanitizeSingleLine(person.occupation)}`);
     }
@@ -251,6 +257,8 @@ interface RawIndi {
   birthDate?: string;
   birthPlace?: string;
   residence?: string;
+  clan?: string;
+  subBranch?: string;
   isAlive: boolean;
   deathDate?: string;
   deathPlace?: string;
@@ -355,6 +363,16 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
             currentIndi.isAlive = false;
             break;
           }
+          case '_CLAN': {
+            const clanVal = value.trim();
+            if (clanVal) currentIndi.clan = clanVal;
+            break;
+          }
+          case '_SUBB': {
+            const subVal = value.trim();
+            if (subVal) currentIndi.subBranch = subVal;
+            break;
+          }
           case 'OCCU': {
             const occ = value.trim();
             if (occ) currentIndi.occupation = occ;
@@ -424,6 +442,8 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
       birthDate: raw.birthDate,
       birthPlace: raw.birthPlace,
       residence: raw.residence,
+      clan: raw.clan,
+      subBranch: raw.subBranch,
       isAlive: raw.isAlive,
       deathDate: raw.deathDate,
       deathPlace: raw.deathPlace,

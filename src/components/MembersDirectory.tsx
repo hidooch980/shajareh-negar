@@ -34,6 +34,8 @@ import {
 import {
   countActiveFilters,
   extractUniqueCities,
+  extractUniqueClans,
+  extractUniqueSubBranches,
   SmartSearchFilters,
   smartSearchPeople,
 } from '../utils/smartSearch';
@@ -58,6 +60,8 @@ const DEFAULT_FILTERS: SmartSearchFilters = {
   status: 'all',
   gender: 'all',
   city: '',
+  clan: '',
+  subBranch: '',
   birthYearFrom: '',
   birthYearTo: '',
 };
@@ -89,6 +93,11 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   }, [genMap]);
 
   const uniqueCities = useMemo(() => extractUniqueCities(people), [people]);
+  const uniqueClans = useMemo(() => extractUniqueClans(people), [people]);
+  const uniqueSubBranches = useMemo(
+    () => extractUniqueSubBranches(people, filters.clan || undefined),
+    [people, filters.clan]
+  );
 
   const activeFilterCount = useMemo(
     () => countActiveFilters(filters) + (genFilter !== 'all' ? 1 : 0),
@@ -305,6 +314,49 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
               </select>
             </div>
 
+            {/* Clan & Sub-branch */}
+            {uniqueClans.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                  طایفه
+                </label>
+                <select
+                  value={filters.clan ?? ''}
+                  onChange={(e) =>
+                    setFilters((f) => ({ ...f, clan: e.target.value, subBranch: '' }))
+                  }
+                  className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
+                >
+                  <option value="">همه طایفه‌ها</option>
+                  {uniqueClans.map((clan) => (
+                    <option key={clan} value={clan}>
+                      {clan}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {uniqueSubBranches.length > 0 && (
+              <div>
+                <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
+                  تیره / شاخه
+                </label>
+                <select
+                  value={filters.subBranch ?? ''}
+                  onChange={(e) => setFilters((f) => ({ ...f, subBranch: e.target.value }))}
+                  className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-950"
+                >
+                  <option value="">همه تیره‌ها</option>
+                  {uniqueSubBranches.map((sb) => (
+                    <option key={sb} value={sb}>
+                      {sb}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             {/* Generation */}
             <div>
               <label className="block text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1">
@@ -466,6 +518,20 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                         </div>
                       );
                     })()}
+                    {(p.clan || p.subBranch) && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        {p.clan && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/70">
+                            طایفه: {p.clan}
+                          </span>
+                        )}
+                        {p.subBranch && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70">
+                            تیره: {p.subBranch}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     {p.occupation && (
                       <div className="flex items-center gap-1.5">
                         <Briefcase className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />

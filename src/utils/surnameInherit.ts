@@ -16,11 +16,25 @@ export function resolveFatherLastName(fatherId: string | undefined, people: Pers
   return deriveLastName(people.find((p) => p.id === fatherId));
 }
 
+export function resolveFatherClan(
+  fatherId: string | undefined,
+  people: Person[]
+): { clan: string; subBranch: string } {
+  if (!fatherId) return { clan: '', subBranch: '' };
+  const father = people.find((p) => p.id === fatherId);
+  return {
+    clan: father?.clan?.trim() ?? '',
+    subBranch: father?.subBranch?.trim() ?? '',
+  };
+}
+
 export function shouldAutoFillLastName(currentLastName: string, autoFilledLastName: string | null): boolean {
   const cur = currentLastName.trim();
   if (cur === '') return true;
   return autoFilledLastName !== null && cur === autoFilledLastName.trim();
 }
+
+export const shouldAutoFillField = shouldAutoFillLastName;
 
 /** Joins first name + surname into the stored fullName (no duplicate surname). */
 export function composeFullName(firstName: string, lastName: string): string {
@@ -228,9 +242,14 @@ export function appendWizardChildren(
       (father ? deriveLastName(father) : '') ||
       childSurnameFor(parent, people);
 
+    const inheritedClan = father?.clan?.trim() || parent.clan?.trim() || undefined;
+    const inheritedSubBranch = father?.subBranch?.trim() || parent.subBranch?.trim() || undefined;
+
     return createBlankPerson({
       fullName: composeFullName(d.name, surname),
       lastName: surname || undefined,
+      clan: inheritedClan,
+      subBranch: inheritedSubBranch,
       gender: d.gender === 'female' ? 'female' : 'male',
       birthDate: d.birthYear?.trim() || undefined,
       isAlive: true,

@@ -873,6 +873,8 @@ export const BookPages: React.FC<BookPagesProps> = ({
                           <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-stone-600">
                             {m.birthPlace && <span>زادگاه: {m.birthPlace}</span>}
                             {m.residence && <span>محل سکونت: {m.residence}</span>}
+                            {m.clan && <span>طایفه: {m.clan}</span>}
+                            {m.subBranch && <span>تیره: {m.subBranch}</span>}
                             {!m.isAlive && m.deathPlace && (
                               <span>آرامگاه / محل وفات: {m.deathPlace}</span>
                             )}

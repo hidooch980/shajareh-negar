@@ -41,6 +41,9 @@ interface HeaderProps {
   isOfflineMode?: boolean;
   pendingSyncCount?: number;
   issueCount?: number;
+  todayReminderCount?: number;
+  upcomingReminderCount?: number;
+  onOpenReminders?: () => void;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
@@ -71,6 +74,9 @@ export const Header: React.FC<HeaderProps> = ({
   isOfflineMode = false,
   pendingSyncCount = 0,
   issueCount = 0,
+  todayReminderCount = 0,
+  upcomingReminderCount = 0,
+  onOpenReminders,
 }) => {
   return (
     <>
@@ -86,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۹.۳
+                  نسخه ۹.۴
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -122,6 +128,32 @@ export const Header: React.FC<HeaderProps> = ({
           </nav>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {(todayReminderCount > 0 || upcomingReminderCount > 0) && onOpenReminders && (
+              <button
+                type="button"
+                onClick={onOpenReminders}
+                title={
+                  todayReminderCount > 0
+                    ? `${toPersianDigits(todayReminderCount)} مناسبت شمسی امروز`
+                    : `${toPersianDigits(upcomingReminderCount)} مناسبت شمسی در ۷ روز آینده`
+                }
+                className={`h-9 sm:h-10 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-extrabold border transition-colors ${
+                  todayReminderCount > 0
+                    ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400/80 dark:border-amber-700 text-amber-900 dark:text-amber-200 hover:bg-amber-100'
+                    : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
+                }`}
+              >
+                <span>🎂</span>
+                <span className="hidden sm:inline">
+                  {todayReminderCount > 0
+                    ? `امروز (${toPersianDigits(todayReminderCount)})`
+                    : `${toPersianDigits(upcomingReminderCount)} رویداد`}
+                </span>
+                <span className="sm:hidden">
+                  {toPersianDigits(todayReminderCount > 0 ? todayReminderCount : upcomingReminderCount)}
+                </span>
+              </button>
+            )}
             {(!isOnline || isOfflineMode) && (
               <div
                 title={

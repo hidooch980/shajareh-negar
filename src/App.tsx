@@ -62,7 +62,8 @@ import {
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
 import { MembersDirectory } from './components/MembersDirectory';
-import { InsightsView } from './components/InsightsView';
+import { InsightsSubTab, InsightsView } from './components/InsightsView';
+import { buildSolarReminders } from './utils/solarReminders';
 import { analyzeTreeConsistency } from './utils/consistencyChecker';
 import { MemoriesView } from './components/MemoriesView';
 import { BookStudio } from './components/BookStudio';
@@ -113,6 +114,8 @@ export const App: React.FC = () => {
   const [projects, setProjects] = useState<FamilyProject[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<AppTab>('tree');
+  const [insightsInitialSubTab, setInsightsInitialSubTab] = useState<InsightsSubTab | undefined>(undefined);
+  const [treeClanFilter, setTreeClanFilter] = useState<string>('');
   const [selectedPersonId, setSelectedPersonId] = useState<string | null>(null);
   const [modalState, setModalState] = useState<ModalState>({ open: false });
   const [focusRequest, setFocusRequest] = useState<{ personId: string; nonce: number } | null>(
@@ -795,6 +798,8 @@ export const App: React.FC = () => {
         birthDate: values.birthDate || undefined,
         birthPlace: values.birthPlace || undefined,
         residence: values.residence || undefined,
+        clan: values.clan || undefined,
+        subBranch: values.subBranch || undefined,
         lastName: values.lastName || undefined,
         isAlive: values.isAlive,
         deathDate: values.isAlive ? undefined : values.deathDate || undefined,
@@ -857,6 +862,8 @@ export const App: React.FC = () => {
       birthDate: values.birthDate || undefined,
       birthPlace: values.birthPlace || undefined,
       residence: values.residence || undefined,
+      clan: values.clan || undefined,
+      subBranch: values.subBranch || undefined,
       lastName: values.lastName || undefined,
       isAlive: values.isAlive,
       deathDate: values.isAlive ? undefined : values.deathDate || undefined,
@@ -1302,6 +1309,10 @@ export const App: React.FC = () => {
   }
 
   const consistencyIssueCount = activeProject.people.length > 0 ? analyzeTreeConsistency(activeProject.people).counts.total : 0;
+  const solarRemindersSummary = useMemo(
+    () => buildSolarReminders(activeProject.people),
+    [activeProject.people]
+  );
 
   const activeBranchRootPerson = activeProject.branchRootId
     ? activeProject.people.find((p) => p.id === activeProject.branchRootId)
@@ -1332,6 +1343,12 @@ export const App: React.FC = () => {
         isOfflineMode={isOfflineLocalUser(user)}
         pendingSyncCount={pendingSyncCount}
         issueCount={consistencyIssueCount}
+        todayReminderCount={solarRemindersSummary.today.length}
+        upcomingReminderCount={solarRemindersSummary.upcoming7.length}
+        onOpenReminders={() => {
+          setInsightsInitialSubTab('reminders');
+          setActiveTab('insights');
+        }}
       />
 
       {storageWarning && (
@@ -1437,6 +1454,8 @@ export const App: React.FC = () => {
             focusRequest={focusRequest}
             highlightedKinshipPath={highlightedKinshipPath}
             onClearHighlightedPath={() => setHighlightedKinshipPath(null)}
+            activeClanFilter={treeClanFilter}
+            onClanFilterChange={setTreeClanFilter}
             onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
             onOpenBatchAdd={(initialParentId) => setBatchAddModal({ open: true, initialParentId })}
             projectId={activeProject.id}
@@ -1465,6 +1484,11 @@ export const App: React.FC = () => {
 
         {activeTab === 'insights' && (
           <InsightsView
+            initialSubTab={insightsInitialSubTab}
+            onFilterClanInTree={(clanKey) => {
+              setTreeClanFilter(clanKey);
+              setActiveTab('tree');
+            }}
             people={activeProject.people}
             onEditPerson={(person) => setModalState({ open: true, kind: 'edit', person })}
             onJumpToTree={(personId) => {

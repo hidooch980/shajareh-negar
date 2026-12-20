@@ -42,10 +42,10 @@ jobs:
           node scripts/generate-android-assets.mjs
           npx cap sync android
 
-      - name: Set Android versionCode (23), versionName (9.3.0) & Native Permissions
+      - name: Set Android versionCode (24), versionName (9.4.0) & Native Permissions
         run: |
-          sed -i -E 's/versionCode [0-9]+/versionCode 23/' android/app/build.gradle
-          sed -i -E 's/versionName "[^"]+"/versionName "9.3.0"/' android/app/build.gradle
+          sed -i -E 's/versionCode [0-9]+/versionCode 24/' android/app/build.gradle
+          sed -i -E 's/versionName "[^"]+"/versionName "9.4.0"/' android/app/build.gradle
           grep -E "versionCode|versionName" android/app/build.gradle
 
           MANIFEST="android/app/src/main/AndroidManifest.xml"
@@ -96,10 +96,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v9.3-android"
+          TAG="v9.4-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۹.۳.۰ — جمع و باز کردن شاخه‌های درخت و هایلایت مسیر خویشاوندی (APK امضاشده)"               --notes "نسخه ۹.۳.۰ امضاشده: قابلیت جمع و باز کردن شاخه‌های نمودار درختی با نشانگر تعداد اعضای پنهان (+نفر) و دکمه باز کردن همه شاخه‌ها، به‌همراه هایلایت درخشان مسیر خویشاوندی بین دو عضو مستقیماً روی نمودار درختی با باز شدن خودکار شاخه‌های بسته و زوم خودکار روی مسیر."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۹.۴.۰ — تقویم یادآور شمسی و برچسب طایفه و تیره (APK امضاشده)"               --notes "نسخه ۹.۴.۰ امضاشده: تقویم یادآور هوشمند تولد و سالگرد وفات بر پایه هجری شمسی (نمایش مناسبت‌های امروز، ۳۰ روز آینده و تقویم ۱۲ ماهه)، به‌همراه برچسب طایفه و تیره با وراثت خودکار از پدر، فیلتر و هایلایت روی نمودار درختی، جستجوی پیشرفته، نمایش در کتاب و پشتیبانی GEDCOM/EPUB."
           fi

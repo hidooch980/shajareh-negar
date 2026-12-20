@@ -5,6 +5,8 @@ export interface SmartSearchFilters {
   status?: 'all' | 'living' | 'deceased';
   gender?: 'all' | 'male' | 'female';
   city?: string;
+  clan?: string;
+  subBranch?: string;
   birthYearFrom?: string | number;
   birthYearTo?: string | number;
 }
@@ -192,12 +194,49 @@ export function extractUniqueCities(people: Person[]): string[] {
 /**
  * Counts how many non-default advanced filters are active.
  */
+/**
+ * Extracts a deduplicated, Persian-sorted list of clans (طایفه‌ها).
+ */
+export function extractUniqueClans(people: Person[]): string[] {
+  const seen = new Map<string, string>();
+  for (const p of people) {
+    const trimmed = p.clan?.trim();
+    if (!trimmed) continue;
+    const key = normalizePersianText(trimmed);
+    if (key && !seen.has(key)) {
+      seen.set(key, trimmed);
+    }
+  }
+  return [...seen.values()].sort(persianCompare);
+}
+
+/**
+ * Extracts a deduplicated, Persian-sorted list of sub-branches (تیره‌ها),
+ * optionally scoped to a specific clan.
+ */
+export function extractUniqueSubBranches(people: Person[], clanFilter?: string): string[] {
+  const normClan = clanFilter && clanFilter !== 'all' ? normalizePersianText(clanFilter) : '';
+  const seen = new Map<string, string>();
+  for (const p of people) {
+    if (normClan && normalizePersianText(p.clan) !== normClan) continue;
+    const trimmed = p.subBranch?.trim();
+    if (!trimmed) continue;
+    const key = normalizePersianText(trimmed);
+    if (key && !seen.has(key)) {
+      seen.set(key, trimmed);
+    }
+  }
+  return [...seen.values()].sort(persianCompare);
+}
+
 export function countActiveFilters(filters?: SmartSearchFilters): number {
   if (!filters) return 0;
   let count = 0;
   if (filters.status && filters.status !== 'all') count += 1;
   if (filters.gender && filters.gender !== 'all') count += 1;
   if (filters.city && filters.city.trim() !== '' && filters.city !== 'all') count += 1;
+  if (filters.clan && filters.clan.trim() !== '' && filters.clan !== 'all') count += 1;
+  if (filters.subBranch && filters.subBranch.trim() !== '' && filters.subBranch !== 'all') count += 1;
   if (
     filters.birthYearFrom !== undefined &&
     String(filters.birthYearFrom).trim() !== ''
@@ -244,6 +283,10 @@ export function smartSearchPeople(
 
   const normCityFilter =
     filters.city && filters.city !== 'all' ? normalizePersianText(filters.city) : '';
+  const normClanFilter =
+    filters.clan && filters.clan !== 'all' ? normalizePersianText(filters.clan) : '';
+  const normSubBranchFilter =
+    filters.subBranch && filters.subBranch !== 'all' ? normalizePersianText(filters.subBranch) : '';
   const yearFrom = extractYearFromDate(filters.birthYearFrom);
   const yearTo = extractYearFromDate(filters.birthYearTo);
 
@@ -264,6 +307,20 @@ export function smartSearchPeople(
       const normBirth = normalizePersianText(person.birthPlace);
       const normRes = normalizePersianText(person.residence);
       if (!normBirth.includes(normCityFilter) && !normRes.includes(normCityFilter)) {
+        continue;
+      }
+    }
+
+    if (normClanFilter) {
+      const normClan = normalizePersianText(person.clan);
+      if (!normClan.includes(normClanFilter)) {
+        continue;
+      }
+    }
+
+    if (normSubBranchFilter) {
+      const normSub = normalizePersianText(person.subBranch);
+      if (!normSub.includes(normSubBranchFilter)) {
         continue;
       }
     }
@@ -302,6 +359,8 @@ export function smartSearchPeople(
       makeField('نام پدر', father?.fullName, 70),
       makeField('نام پدر', patronymicChain, 65),
       makeField('نام مادر', mother?.fullName, 60),
+      makeField('طایفه', person.clan, 62),
+      makeField('تیره', person.subBranch, 58),
       makeField('محل سکونت', person.residence, 55),
       makeField('زادگاه', person.birthPlace, 55),
       makeField('شغل', person.occupation, 50),

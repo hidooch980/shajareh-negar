@@ -26,6 +26,7 @@ import { getProjectPermissions, ProjectPermissions } from '../utils/permissions'
 import { computeTreeLayout } from '../utils/layoutEngine';
 import { computeVisiblePeople, expandCollapsedForTargets } from '../utils/treeCollapse';
 import { canonicalEdgeKey, KinshipTreePath } from '../utils/kinshipPath';
+import { extractUniqueClans, normalizePersianText } from '../utils/smartSearch';
 import {
   clampZoom,
   computeFitToBounds,
@@ -51,6 +52,8 @@ interface TreeCanvasProps {
   focusRequest?: { personId: string; nonce: number } | null;
   highlightedKinshipPath?: KinshipTreePath | null;
   onClearHighlightedPath?: () => void;
+  activeClanFilter?: string;
+  onClanFilterChange?: (clanKey: string) => void;
   onOpenKinship: (initialPersonId?: string | null) => void;
   onOpenBatchAdd?: (initialParentId?: string | null) => void;
   projectId?: string;
@@ -89,6 +92,8 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   focusRequest,
   highlightedKinshipPath,
   onClearHighlightedPath,
+  activeClanFilter,
+  onClanFilterChange,
   onOpenKinship,
   onOpenBatchAdd,
   projectId,
@@ -121,6 +126,52 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   const [viewMode, setViewMode] = useState<'tree' | 'fan'>('tree');
   const [exportingCardId, setExportingCardId] = useState<string | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [localClanFilter, setLocalClanFilter] = useState<string>('');
+  const clanFilter = activeClanFilter !== undefined ? activeClanFilter : localClanFilter;
+  const setClanFilter = useCallback(
+    (val: string) => {
+      if (onClanFilterChange) onClanFilterChange(val);
+      else setLocalClanFilter(val);
+    },
+    [onClanFilterChange]
+  );
+
+  const uniqueClans = useMemo(() => extractUniqueClans(people), [people]);
+
+  const clanFilterOptions = useMemo(() => {
+    const opts: { value: string; label: string }[] = [];
+    for (const c of uniqueClans) {
+      opts.push({ value: c, label: c });
+      const normC = normalizePersianText(c);
+      const subMap = new Map<string, string>();
+      for (const p of people) {
+        if (normalizePersianText(p.clan) === normC && p.subBranch?.trim()) {
+          const sb = p.subBranch.trim();
+          const key = normalizePersianText(sb);
+          if (key && !subMap.has(key)) subMap.set(key, sb);
+        }
+      }
+      for (const sb of subMap.values()) {
+        opts.push({ value: `${c}::${sb}`, label: `↳ ${c} / ${sb}` });
+      }
+    }
+    return opts;
+  }, [people, uniqueClans]);
+
+  const clanMatchIds = useMemo<Set<string> | null>(() => {
+    const raw = clanFilter.trim();
+    if (!raw) return null;
+    const [clanPart, subPart] = raw.split('::');
+    const normClan = normalizePersianText(clanPart);
+    const normSub = subPart ? normalizePersianText(subPart) : '';
+    const matched = new Set<string>();
+    for (const p of people) {
+      if (normalizePersianText(p.clan) !== normClan) continue;
+      if (normSub && normalizePersianText(p.subBranch) !== normSub) continue;
+      matched.add(p.id);
+    }
+    return matched;
+  }, [people, clanFilter]);
   const pendingPathFitRef = useRef<KinshipTreePath | null>(null);
 
   // Reset collapsed branches cleanly when switching projects
@@ -636,6 +687,38 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             </button>
           </div>
 
+          {uniqueClans.length > 0 && viewMode === 'tree' && (
+            <div className="flex items-center gap-1 shrink-0">
+              <select
+                value={clanFilter}
+                onChange={(e) => setClanFilter(e.target.value)}
+                title="فیلتر و هایلایت اعضای یک طایفه یا تیره روی درخت"
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors max-w-[165px] ${
+                  clanFilter
+                    ? 'bg-teal-50 dark:bg-teal-950/70 text-teal-900 dark:text-teal-200 border-teal-400 dark:border-teal-700'
+                    : 'bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-ivory-300 dark:border-stone-700'
+                }`}
+              >
+                <option value="">فیلتر طایفه (همه)</option>
+                {clanFilterOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              {clanFilter && (
+                <button
+                  type="button"
+                  onClick={() => setClanFilter('')}
+                  title="پاک کردن فیلتر طایفه"
+                  className="px-2 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-extrabold shrink-0"
+                >
+                  × {toPersianDigits(clanMatchIds?.size ?? 0)}
+                </button>
+              )}
+            </div>
+          )}
+
           {collapsedIds.size > 0 && viewMode === 'tree' && (
             <button
               type="button"
@@ -775,17 +858,25 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                       lineageSet.has(edge.childId) &&
                       edge.fromIds.some((id) => lineageSet.has(id))
                   );
+                  const isClanEdge = Boolean(
+                    !highlightedKinshipPath &&
+                      clanMatchIds &&
+                      clanMatchIds.has(edge.childId) &&
+                      edge.fromIds.some((id) => clanMatchIds.has(id))
+                  );
                   const isDimmed = Boolean(
                     highlightedKinshipPath
                       ? !isKinshipEdge
-                      : lineageSet && !isLineageEdge
+                      : clanMatchIds
+                        ? !isClanEdge
+                        : lineageSet && !isLineageEdge
                   );
                   return (
                     <path
                       key={edge.id}
                       d={edge.path}
                       fill="none"
-                      stroke={isKinshipEdge ? '#F59E0B' : isLineageEdge ? '#059669' : '#A67C2E'}
+                      stroke={isKinshipEdge ? '#F59E0B' : isClanEdge ? '#0D9488' : isLineageEdge ? '#059669' : '#A67C2E'}
                       strokeWidth={isKinshipEdge ? 4 : isLineageEdge ? 3 : 2.2}
                       strokeLinecap="round"
                       strokeLinejoin="round"
@@ -806,9 +897,11 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   const isDimmed = Boolean(
                     highlightedKinshipPath
                       ? !isKinshipSpouse
-                      : lineageSet &&
-                          !lineageSet.has(link.personAId) &&
-                          !lineageSet.has(link.personBId)
+                      : clanMatchIds
+                        ? !clanMatchIds.has(link.personAId) && !clanMatchIds.has(link.personBId)
+                        : lineageSet &&
+                            !lineageSet.has(link.personAId) &&
+                            !lineageSet.has(link.personBId)
                   );
                   const midX = (link.x1 + link.x2) / 2;
                   const midY = (link.y1 + link.y2) / 2;
@@ -883,11 +976,16 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                 const isOnKinshipPath = Boolean(
                   highlightedKinshipPath && highlightedKinshipPath.nodeIds.has(p.id)
                 );
+                const isClanMatch = Boolean(
+                  !highlightedKinshipPath && clanMatchIds && clanMatchIds.has(p.id)
+                );
                 const isDimmed = highlightedKinshipPath
                   ? !isOnKinshipPath
-                  : lineageSet
-                    ? !lineageSet.has(p.id)
-                    : false;
+                  : clanMatchIds
+                    ? !isClanMatch
+                    : lineageSet
+                      ? !lineageSet.has(p.id)
+                      : false;
                 const isMale = p.gender === 'male';
                 const hasChildren = collapseState.hasChildrenSet.has(p.id);
                 const isCollapsed = collapsedIds.has(p.id);
@@ -918,7 +1016,9 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                     className={`absolute rounded-2xl border transition-all cursor-pointer select-none bg-white dark:bg-stone-900 ${
                       isOnKinshipPath
                         ? 'ring-2 ring-amber-400 border-amber-500 dark:border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.48)] z-20'
-                        : isSelected
+                        : isClanMatch
+                          ? 'ring-2 ring-teal-500/80 border-teal-500 dark:border-teal-400 shadow-[0_0_16px_rgba(20,184,166,0.28)] z-15'
+                          : isSelected
                           ? 'ring-2 ring-gold-500 border-emerald-700 dark:border-gold-400 shadow-xl z-20'
                           : 'border-ivory-300 dark:border-stone-700 shadow-sm hover:shadow-md hover:border-emerald-700/50 z-10'
                     } ${isDimmed ? 'opacity-35' : 'opacity-100'}`}
@@ -974,9 +1074,16 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                               {p.nickname}
                             </p>
                           )}
-                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-1">
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate mt-0.5">
                             {formatLifespan(p.birthDate, p.deathDate, p.isAlive)}
                           </p>
+                          {(p.clan || p.subBranch) && (
+                            <div className="mt-0.5 flex items-center gap-1 overflow-hidden">
+                              <span className="inline-block max-w-full truncate px-1.5 py-[1px] rounded-md text-[9.5px] font-bold bg-teal-50 dark:bg-teal-950/70 text-teal-800 dark:text-teal-300 border border-teal-200/70 dark:border-teal-800/70">
+                                {p.clan && p.subBranch ? `${p.clan} · ${p.subBranch}` : (p.clan || p.subBranch)}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>

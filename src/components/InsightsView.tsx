@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -15,6 +15,8 @@ import {
   MapPin,
   ShieldAlert,
   Sparkles,
+  Calendar,
+  Tag,
   Users,
 } from 'lucide-react';
 import { Person } from '../types/family';
@@ -24,16 +26,24 @@ import {
   analyzeTreeConsistency,
 } from '../utils/consistencyChecker';
 import { computeFamilyStats } from '../utils/familyStats';
-import { generationLabel, toPersianDigits } from '../utils/persian';
+import { generationLabel, getInitials, persianCompare, toPersianDigits } from '../utils/persian';
+import {
+  buildSolarReminders,
+  formatJalaliDatePersian,
+  SolarReminderEvent,
+} from '../utils/solarReminders';
+import { normalizePersianText } from '../utils/smartSearch';
+
+export type InsightsSubTab = 'stats' | 'health' | 'reminders' | 'clans';
 
 interface InsightsViewProps {
   people: Person[];
   onEditPerson: (person: Person) => void;
   onJumpToTree: (personId: string) => void;
+  onFilterClanInTree?: (clanKey: string) => void;
   canEditPerson?: (personId: string) => boolean;
+  initialSubTab?: InsightsSubTab;
 }
-
-type InsightsSubTab = 'stats' | 'health';
 type IssueFilter = 'all' | 'error' | 'warning' | 'duplicate' | 'orphan';
 
 function formatPercent(part: number, total: number): number {
@@ -110,13 +120,84 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
   people,
   onEditPerson,
   onJumpToTree,
+  onFilterClanInTree,
   canEditPerson,
+  initialSubTab,
 }) => {
-  const [subTab, setSubTab] = useState<InsightsSubTab>('stats');
+  const [subTab, setSubTab] = useState<InsightsSubTab>(initialSubTab ?? 'stats');
   const [issueFilter, setIssueFilter] = useState<IssueFilter>('all');
+  const [selectedReminderMonth, setSelectedReminderMonth] = useState<number | 'all'>('all');
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   const stats = useMemo(() => computeFamilyStats(people), [people]);
   const report = useMemo(() => analyzeTreeConsistency(people), [people]);
+  const reminders = useMemo(() => buildSolarReminders(people), [people]);
+
+  const clanGroups = useMemo(() => {
+    interface SubGroup {
+      name: string;
+      count: number;
+    }
+    interface ClanGroup {
+      clan: string;
+      total: number;
+      living: number;
+      deceased: number;
+      subBranches: SubGroup[];
+    }
+    const map = new Map<string, { clan: string; people: Person[] }>();
+    for (const p of people) {
+      const c = p.clan?.trim();
+      if (!c) continue;
+      const key = normalizePersianText(c);
+      if (!map.has(key)) map.set(key, { clan: c, people: [] });
+      map.get(key)!.people.push(p);
+    }
+    const list: ClanGroup[] = [];
+    for (const entry of map.values()) {
+      const subMap = new Map<string, { name: string; count: number }>();
+      let living = 0;
+      let deceased = 0;
+      for (const p of entry.people) {
+        if (p.isAlive) living += 1;
+        else deceased += 1;
+        const sb = p.subBranch?.trim();
+        if (sb) {
+          const sk = normalizePersianText(sb);
+          const existing = subMap.get(sk);
+          if (existing) existing.count += 1;
+          else subMap.set(sk, { name: sb, count: 1 });
+        }
+      }
+      const subBranches = [...subMap.values()].sort((a, b) =>
+        b.count !== a.count ? b.count - a.count : persianCompare(a.name, b.name)
+      );
+      list.push({
+        clan: entry.clan,
+        total: entry.people.length,
+        living,
+        deceased,
+        subBranches,
+      });
+    }
+    return list.sort((a, b) =>
+      b.total !== a.total ? b.total - a.total : persianCompare(a.clan, b.clan)
+    );
+  }, [people]);
+
+  const totalTaggedWithClan = useMemo(
+    () => people.filter((p) => Boolean(p.clan?.trim())).length,
+    [people]
+  );
+  const totalUniqueSubBranches = useMemo(
+    () => clanGroups.reduce((acc, g) => acc + g.subBranches.length, 0),
+    [clanGroups]
+  );
 
   const peopleMap = useMemo(() => {
     const m = new Map<string, Person>();
@@ -165,31 +246,31 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
           </p>
         </div>
 
-        <div className="grid grid-cols-2 sm:inline-flex gap-1 bg-ivory-100 dark:bg-stone-900 p-1 rounded-2xl border border-ivory-300 dark:border-stone-800">
+        <div className="grid grid-cols-2 sm:inline-flex flex-wrap gap-1 bg-ivory-100 dark:bg-stone-900 p-1 rounded-2xl border border-ivory-300 dark:border-stone-800">
           <button
             type="button"
             onClick={() => setSubTab('stats')}
-            className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
               subTab === 'stats'
                 ? 'bg-emerald-800 text-white shadow-sm'
                 : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
             }`}
           >
-            <BarChart3 className="w-4 h-4" />
+            <BarChart3 className="w-3.5 h-3.5" />
             <span>آمار خاندان</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubTab('health')}
-            className={`flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
               subTab === 'health'
                 ? 'bg-emerald-800 text-white shadow-sm'
                 : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
             }`}
           >
-            <ShieldAlert className="w-4 h-4" />
-            <span>کنترل هوشمند خطا</span>
+            <ShieldAlert className="w-3.5 h-3.5" />
+            <span>سلامت شجره</span>
             {report.counts.total > 0 && (
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
@@ -201,6 +282,56 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 }`}
               >
                 {toPersianDigits(report.counts.total)}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('reminders')}
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+              subTab === 'reminders'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>تقویم یادآور شمسی</span>
+            {reminders.upcoming7.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  subTab === 'reminders'
+                    ? 'bg-white/20 text-white'
+                    : reminders.today.length > 0
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-emerald-600 text-white'
+                }`}
+              >
+                {toPersianDigits(reminders.upcoming7.length)}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubTab('clans')}
+            className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
+              subTab === 'clans'
+                ? 'bg-emerald-800 text-white shadow-sm'
+                : 'text-stone-600 dark:text-stone-300 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
+            }`}
+          >
+            <Tag className="w-3.5 h-3.5" />
+            <span>طایفه‌ها و تیره‌ها</span>
+            {clanGroups.length > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                  subTab === 'clans'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-teal-600 text-white'
+                }`}
+              >
+                {toPersianDigits(clanGroups.length)}
               </span>
             )}
           </button>
@@ -571,7 +702,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
             </div>
           </div>
         </div>
-      ) : (
+      ) : subTab === 'health' ? (
         /* ================= TAB 2: CONSISTENCY CHECKER ================= */
         <div className="space-y-4">
           {/* Health Score card */}
@@ -735,6 +866,379 @@ export const InsightsView: React.FC<InsightsViewProps> = ({
                 </div>
               )}
             </>
+          )}
+        </div>
+      ) : subTab === 'reminders' ? (
+        <div className="space-y-5">
+          {/* Today Jalali Hero Banner */}
+          <div className="rounded-3xl p-4 sm:p-5 bg-gradient-to-l from-emerald-900 via-emerald-800 to-teal-800 text-white shadow-md">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold mb-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  امروز: {formatJalaliDatePersian(reminders.todayJalali)}
+                </div>
+                <h3 className="text-base sm:text-lg font-extrabold">
+                  تقویم یادآور تولد و سالگرد وفات شمسی
+                </h3>
+                <p className="text-xs text-emerald-100/90 mt-0.5">
+                  یادآوری خودکار زادروز اعضای در قید حیات و سالگرد درگذشتگان بر پایه تقویم هجری شمسی
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-2 shrink-0">
+                <div className="rounded-2xl bg-white/10 px-3 py-2 text-center">
+                  <div className="text-lg font-black">{toPersianDigits(reminders.today.length)}</div>
+                  <div className="text-[10px] text-emerald-100">امروز</div>
+                </div>
+                <div className="rounded-2xl bg-white/10 px-3 py-2 text-center">
+                  <div className="text-lg font-black">{toPersianDigits(reminders.upcoming30.length)}</div>
+                  <div className="text-[10px] text-emerald-100">۳۰ روز آینده</div>
+                </div>
+                <div className="rounded-2xl bg-white/10 px-3 py-2 text-center">
+                  <div className="text-lg font-black">{toPersianDigits(reminders.allEvents.length)}</div>
+                  <div className="text-[10px] text-emerald-100">کل رویدادها</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {reminders.allEvents.length === 0 ? (
+            <div className="rounded-3xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-8 text-center space-y-2">
+              <div className="text-3xl">📅</div>
+              <h4 className="text-sm font-extrabold text-stone-800 dark:text-ivory-100">
+                هنوز تاریخ کامل (ماه و روز) برای اعضا ثبت نشده است
+              </h4>
+              <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md mx-auto">
+                برای فعال شدن یادآور تولد و سالگرد وفات، در پروفایل اعضا تاریخ را به شکل کامل شمسی (مثلاً ۱۳۶۵/۰۴/۱۲) یا میلادی (مثلاً 1986-07-03) وارد کنید.
+              </p>
+            </div>
+          ) : (
+            (() => {
+              const renderReminderCard = (ev: SolarReminderEvent) => {
+                const isBirthday = ev.eventType === 'birthday';
+                const countdownLabel =
+                  ev.daysUntil === 0
+                    ? 'امروز!'
+                    : ev.daysUntil === 1
+                      ? 'فردا'
+                      : `${toPersianDigits(ev.daysUntil)} روز دیگر`;
+                const countDetail =
+                  ev.yearsCount !== undefined && ev.yearsCount > 0
+                    ? isBirthday
+                      ? `${toPersianDigits(ev.yearsCount)} ساله می‌شود`
+                      : `${toPersianDigits(ev.yearsCount)}مین سالگرد`
+                    : null;
+                const editable = canEditPerson ? canEditPerson(ev.person.id) : true;
+
+                return (
+                  <div
+                    key={ev.id}
+                    className={`rounded-2xl border p-3.5 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                      ev.daysUntil === 0
+                        ? 'bg-amber-50/90 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700 shadow-sm'
+                        : 'bg-white dark:bg-stone-900 border-ivory-300 dark:border-stone-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      {ev.person.photo ? (
+                        <img
+                          src={ev.person.photo}
+                          alt={ev.person.fullName}
+                          className="w-11 h-11 rounded-xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0"
+                        />
+                      ) : (
+                        <div
+                          className={`w-11 h-11 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0 border ${
+                            isBirthday
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                              : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border-stone-200 dark:border-stone-700'
+                          }`}
+                        >
+                          {getInitials(ev.person.fullName)}
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-extrabold text-emerald-950 dark:text-ivory-100 truncate">
+                            {ev.person.fullName}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isBirthday
+                                ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 border-stone-300 dark:border-stone-700'
+                            }`}
+                          >
+                            {isBirthday ? '🎂 تولد' : '🕯️ سالگرد وفات'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-stone-600 dark:text-stone-400">
+                          <span className="font-bold text-stone-800 dark:text-stone-200">
+                            {ev.persianDateLabel}
+                          </span>
+                          {countDetail && <span>• {countDetail}</span>}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                              ev.daysUntil === 0
+                                ? 'bg-amber-500 text-white'
+                                : ev.daysUntil <= 7
+                                  ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300'
+                                  : 'bg-ivory-200 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                            }`}
+                          >
+                            {countdownLabel}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onJumpToTree(ev.person.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white text-[11px] font-bold transition-colors"
+                      >
+                        <GitFork className="w-3.5 h-3.5" />
+                        درخت
+                      </button>
+                      {editable && (
+                        <button
+                          type="button"
+                          onClick={() => onEditPerson(ev.person)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 border border-ivory-300 dark:border-stone-700 text-[11px] font-bold transition-colors"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          پروفایل
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              };
+
+              return (
+                <>
+                  {reminders.today.length > 0 && (
+                    <div className="space-y-2.5">
+                      <h4 className="text-sm font-extrabold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <span>✨</span>
+                        مناسبت‌های امروز ({toPersianDigits(reminders.today.length)})
+                      </h4>
+                      <div className="space-y-2">
+                        {reminders.today.map(renderReminderCard)}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <h4 className="text-sm font-extrabold text-emerald-950 dark:text-ivory-100 flex items-center gap-1.5">
+                      <Calendar className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                      رویدادهای ۳۰ روز آینده ({toPersianDigits(reminders.upcoming30.length)})
+                    </h4>
+                    {reminders.upcoming30.length === 0 ? (
+                      <div className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 text-xs text-stone-500 dark:text-stone-400">
+                        در ۳۰ روز آینده مناسبت ثبت‌شده‌ای وجود ندارد. می‌توانید همه رویدادهای سال را در تقویم ۱۲ ماهه زیر ببینید.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {reminders.upcoming30.map(renderReminderCard)}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-3xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-extrabold text-emerald-950 dark:text-ivory-100">
+                        تقویم ۱۲ ماه هجری شمسی
+                      </h4>
+                      {selectedReminderMonth !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedReminderMonth('all')}
+                          className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                        >
+                          نمایش همه ماه‌ها
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                      {reminders.byMonth.map((m) => {
+                        const active = selectedReminderMonth === m.month;
+                        const isCurrent = reminders.todayJalali.month === m.month;
+                        return (
+                          <button
+                            key={m.month}
+                            type="button"
+                            onClick={() =>
+                              setSelectedReminderMonth(active ? 'all' : m.month)
+                            }
+                            className={`px-2.5 py-2 rounded-xl border text-xs font-bold transition-all flex items-center justify-between gap-1 ${
+                              active
+                                ? 'bg-emerald-800 text-white border-emerald-800'
+                                : isCurrent
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-800'
+                                  : 'bg-ivory-50 dark:bg-stone-950 text-stone-700 dark:text-stone-300 border-ivory-300 dark:border-stone-800 hover:bg-ivory-100 dark:hover:bg-stone-800'
+                            }`}
+                          >
+                            <span className="truncate">{m.monthName}</span>
+                            {m.events.length > 0 && (
+                              <span
+                                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                                  active
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-emerald-700/15 dark:bg-emerald-400/20 text-emerald-800 dark:text-emerald-300'
+                                }`}
+                              >
+                                {toPersianDigits(m.events.length)}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-4">
+                      {reminders.byMonth
+                        .filter((m) =>
+                          selectedReminderMonth === 'all'
+                            ? m.events.length > 0
+                            : m.month === selectedReminderMonth
+                        )
+                        .map((m) => (
+                          <div key={m.month} className="space-y-2">
+                            <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800 dark:text-emerald-300">
+                              <span>{m.monthName}</span>
+                              <span className="text-stone-400 font-normal">
+                                ({toPersianDigits(m.events.length)} رویداد)
+                              </span>
+                            </div>
+                            {m.events.length === 0 ? (
+                              <p className="text-xs text-stone-400 pr-2">
+                                رویدادی برای این ماه ثبت نشده است.
+                              </p>
+                            ) : (
+                              <div className="space-y-2">
+                                {m.events.map(renderReminderCard)}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                </>
+              );
+            })()
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-3.5 text-center">
+              <div className="text-xl sm:text-2xl font-black text-teal-700 dark:text-teal-400">
+                {toPersianDigits(clanGroups.length)}
+              </div>
+              <div className="text-[11px] font-bold text-stone-500 dark:text-stone-400 mt-0.5">
+                طایفه ثبت‌شده
+              </div>
+            </div>
+            <div className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-3.5 text-center">
+              <div className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400">
+                {toPersianDigits(totalUniqueSubBranches)}
+              </div>
+              <div className="text-[11px] font-bold text-stone-500 dark:text-stone-400 mt-0.5">
+                تیره / شاخه
+              </div>
+            </div>
+            <div className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-3.5 text-center">
+              <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400">
+                {toPersianDigits(formatPercent(totalTaggedWithClan, people.length))}٪
+              </div>
+              <div className="text-[11px] font-bold text-stone-500 dark:text-stone-400 mt-0.5">
+                اعضای دارای طایفه
+              </div>
+            </div>
+          </div>
+
+          {clanGroups.length === 0 ? (
+            <div className="rounded-3xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-8 text-center space-y-2">
+              <Tag className="w-8 h-8 text-teal-600 mx-auto opacity-80" />
+              <h4 className="text-sm font-extrabold text-stone-800 dark:text-ivory-100">
+                هنوز برچسب طایفه یا تیره‌ای ثبت نشده است
+              </h4>
+              <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md mx-auto">
+                در ویرایش هر عضو (مرحله اول: هویت)، فیلدهای «طایفه» و «تیره / شاخه» را وارد کنید. هنگام افزودن فرزند جدید از پدر، طایفه و تیره به‌صورت خودکار به ارث می‌رسد.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <h3 className="text-sm font-extrabold text-emerald-950 dark:text-ivory-100 flex items-center gap-1.5">
+                <Tag className="w-4 h-4 text-teal-600" />
+                توزیع طایفه‌ها و تیره‌ها
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {clanGroups.map((group) => {
+                  const pct = formatPercent(group.total, people.length);
+                  return (
+                    <div
+                      key={group.clan}
+                      className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-extrabold text-emerald-950 dark:text-ivory-100">
+                            {group.clan}
+                          </h4>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                            {toPersianDigits(group.total)} عضو ({toPersianDigits(pct)}٪) •{' '}
+                            {toPersianDigits(group.living)} در قید حیات،{' '}
+                            {toPersianDigits(group.deceased)} درگذشته
+                          </p>
+                        </div>
+                        {onFilterClanInTree && (
+                          <button
+                            type="button"
+                            onClick={() => onFilterClanInTree(group.clan)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-bold shrink-0 transition-colors"
+                          >
+                            <GitFork className="w-3.5 h-3.5" />
+                            فیلتر روی درخت
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="w-full h-2 rounded-full bg-ivory-200 dark:bg-stone-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-l from-teal-600 to-emerald-500"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+
+                      {group.subBranches.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {group.subBranches.map((sb) => (
+                            <button
+                              key={sb.name}
+                              type="button"
+                              onClick={() =>
+                                onFilterClanInTree &&
+                                onFilterClanInTree(`${group.clan}::${sb.name}`)
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/70 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition-colors"
+                            >
+                              <span>تیره {sb.name}</span>
+                              <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-[10px]">
+                                {toPersianDigits(sb.count)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
         </div>
       )}

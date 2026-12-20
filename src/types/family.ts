@@ -49,6 +49,10 @@ export interface Person {
   birthPlace?: string;
   /** محل سکونت */
   residence?: string;
+  /** طایفه */
+  clan?: string;
+  /** تیره / شاخه */
+  subBranch?: string;
   isAlive: boolean;
   deathDate?: string;
   deathPlace?: string;
