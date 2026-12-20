@@ -146,6 +146,8 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
       gender: p.gender,
       birthDate: typeof p.birthDate === 'string' ? p.birthDate : undefined,
       birthPlace: typeof p.birthPlace === 'string' ? p.birthPlace : undefined,
+      residence: typeof p.residence === 'string' ? p.residence : undefined,
+      lastName: typeof p.lastName === 'string' ? p.lastName : undefined,
       isAlive: typeof p.isAlive === 'boolean' ? p.isAlive : true,
       deathDate: typeof p.deathDate === 'string' ? p.deathDate : undefined,
       deathPlace: typeof p.deathPlace === 'string' ? p.deathPlace : undefined,

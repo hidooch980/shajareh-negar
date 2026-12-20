@@ -1,5 +1,6 @@
 import { Gender, Person } from '../types/family';
 import { createBlankPerson } from './treeOps';
+import { composeFullName, resolveFatherLastName } from './surnameInherit';
 
 export interface BatchChildRow {
   fullName: string;
@@ -11,6 +12,10 @@ export interface BatchAddChildrenOptions {
   fatherId?: string | null;
   motherId?: string | null;
   linkParentsAsSpouses?: boolean;
+  /** Surname for all rows; defaults to the selected father's surname. */
+  surname?: string;
+  /** Fallback (e.g. project default surname) when father has none. */
+  defaultSurname?: string;
 }
 
 export interface BatchAddChildrenResult {
@@ -43,6 +48,7 @@ export function batchAddChildren(
   if (fatherId) parentIds.push(fatherId);
   if (motherId) parentIds.push(motherId);
 
+  const surname = (options.surname?.trim() || (fatherId ? resolveFatherLastName(fatherId, people) : '') || options.defaultSurname?.trim() || '');
   const created: Person[] = [];
   for (const row of rows) {
     const trimmedName = row.fullName.trim();
@@ -50,7 +56,8 @@ export function batchAddChildren(
     const birthDate = row.birthDate?.trim() || undefined;
     created.push(
       createBlankPerson({
-        fullName: trimmedName,
+        fullName: composeFullName(trimmedName, surname),
+        lastName: surname || undefined,
         gender: row.gender === 'female' ? 'female' : 'male',
         birthDate,
         parentIds: [...parentIds],

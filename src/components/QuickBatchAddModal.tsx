@@ -4,6 +4,7 @@ import { Gender, Person } from '../types/family';
 import { BatchChildRow } from '../utils/batchAdd';
 import { toPersianDigits } from '../utils/persian';
 import { PersonSearchSelect } from './PersonSearchSelect';
+import { resolveFatherLastName, shouldAutoFillLastName } from '../utils/surnameInherit';
 
 interface EditableRow extends BatchChildRow {
   key: string;
@@ -19,6 +20,7 @@ interface QuickBatchAddModalProps {
     fatherId: string | null;
     motherId: string | null;
     linkParentsAsSpouses: boolean;
+    surname?: string;
   }) => void;
 }
 
@@ -47,6 +49,17 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
     makeEmptyRow(2),
   ]);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [surname, setSurname] = useState('');
+  const [autoSurname, setAutoSurname] = useState<string | null>(null);
+
+  const applyFather = (val: string | null) => {
+    setFatherId(val);
+    const fl = resolveFatherLastName(val ?? undefined, people);
+    if (fl && shouldAutoFillLastName(surname, autoSurname)) {
+      setSurname(fl);
+      setAutoSurname(fl);
+    }
+  };
 
   const maleCandidates = useMemo(
     () => people.filter((p) => p.gender === 'male'),
@@ -87,6 +100,9 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
     }
 
     setFatherId(nextFather);
+    const initialSurname = resolveFatherLastName(nextFather ?? undefined, people);
+    setSurname(initialSurname);
+    setAutoSurname(initialSurname || null);
     setMotherId(nextMother);
     setLinkParentsAsSpouses(true);
     setRows([makeEmptyRow(0), makeEmptyRow(1), makeEmptyRow(2)]);
@@ -146,6 +162,7 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
       fatherId,
       motherId,
       linkParentsAsSpouses,
+      surname: surname.trim() || undefined,
     });
     onClose();
   };
@@ -201,7 +218,7 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
                   allPeople={people}
                   candidates={maleCandidates}
                   value={fatherId ?? ''}
-                  onChange={(val) => setFatherId(val || null)}
+                  onChange={(val) => applyFather(val || null)}
                   placeholder="جستجوی نام پدر (حداقل ۳ حرف)..."
                 />
               </div>
@@ -216,6 +233,22 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
                   placeholder="جستجوی نام مادر (حداقل ۳ حرف)..."
                 />
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="flex flex-wrap items-center gap-2 text-xs font-bold text-stone-700 dark:text-stone-300">
+                نام خانوادگی فرزندان
+                {autoSurname && surname.trim() === autoSurname && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">تکمیل خودکار از نام خانوادگی پدر</span>
+                )}
+              </label>
+              <input
+                type="text"
+                value={surname}
+                onChange={(e) => setSurname(e.target.value)}
+                placeholder="مثلاً: ملازهی"
+                className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+              />
             </div>
 
             {fatherId && motherId && !parentsAlreadySpouses && (
@@ -256,7 +289,7 @@ export const QuickBatchAddModal: React.FC<QuickBatchAddModalProps> = ({
                       type="text"
                       value={row.fullName}
                       onChange={(e) => updateRow(row.key, { fullName: e.target.value })}
-                      placeholder="نام و نام خانوادگی فرزند..."
+                      placeholder="نام فرزند..."
                       className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-ivory-50 dark:bg-stone-900 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                   </div>

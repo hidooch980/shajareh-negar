@@ -320,6 +320,7 @@ export function buildEpubZip(
 
           const metaBits: string[] = [lifespan];
           if (p.birthPlace) metaBits.push(`زادگاه: ${p.birthPlace}`);
+          if (p.residence) metaBits.push(`محل سکونت: ${p.residence}`);
           if (p.occupation) metaBits.push(`پیشه: ${p.occupation}`);
 
           return `  <article class="person-card" id="person-${escapeXml(p.id)}">

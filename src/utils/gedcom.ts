@@ -163,6 +163,11 @@ export function exportProjectToGedcom(project: FamilyProject): string {
       }
     }
 
+    if (person.residence?.trim()) {
+      lines.push('1 RESI');
+      lines.push('2 PLAC '+sanitizeSingleLine(person.residence));
+    }
+
     if (!person.isAlive || person.deathDate?.trim() || person.deathPlace?.trim()) {
       if (!person.deathDate?.trim() && !person.deathPlace?.trim()) {
         lines.push('1 DEAT Y');
@@ -224,6 +229,7 @@ interface RawIndi {
   gender: Gender;
   birthDate?: string;
   birthPlace?: string;
+  residence?: string;
   isAlive: boolean;
   deathDate?: string;
   deathPlace?: string;
@@ -342,6 +348,8 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
         if (currentLevel1Tag === 'BIRT') {
           if (tag === 'DATE' && value.trim()) currentIndi.birthDate = value.trim();
           if (tag === 'PLAC' && value.trim()) currentIndi.birthPlace = value.trim();
+        } else if (currentLevel1Tag === 'RESI') {
+          if (tag === 'PLAC' && value.trim()) currentIndi.residence = value.trim();
         } else if (currentLevel1Tag === 'DEAT') {
           currentIndi.isAlive = false;
           if (tag === 'DATE' && value.trim()) currentIndi.deathDate = value.trim();
@@ -385,6 +393,7 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
       gender: raw.gender,
       birthDate: raw.birthDate,
       birthPlace: raw.birthPlace,
+      residence: raw.residence,
       isAlive: raw.isAlive,
       deathDate: raw.deathDate,
       deathPlace: raw.deathPlace,

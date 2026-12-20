@@ -90,6 +90,7 @@ export function generateMemberCardSvg(
   // Build metadata pills (dates/places/occupation)
   const metaItems: string[] = [];
   if (person.birthPlace) metaItems.push(`زادگاه: ${person.birthPlace}`);
+  if (person.residence) metaItems.push(`محل سکونت: ${person.residence}`);
   if (!person.isAlive && person.deathPlace) metaItems.push(`آرامگاه: ${person.deathPlace}`);
   if (person.occupation) metaItems.push(`پیشه: ${person.occupation}`);
 

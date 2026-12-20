@@ -32,10 +32,14 @@ export interface VoiceMemory {
 export interface Person {
   id: string;
   fullName: string;
+  /** Surname (نام خانوادگی), also included at the end of fullName */
+  lastName?: string;
   nickname?: string;
   gender: Gender;
   birthDate?: string;
   birthPlace?: string;
+  /** محل سکونت */
+  residence?: string;
   isAlive: boolean;
   deathDate?: string;
   deathPlace?: string;

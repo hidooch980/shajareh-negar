@@ -3,20 +3,33 @@ import { MEMBER_DELETE_PHRASE } from '../utils/deleteGuard';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const EMPTY_IDS: string[] = [];
-import { Camera, Heart, Trash2, Upload, Users, X } from 'lucide-react';
+import { Camera, Heart, Plus, Trash2, Upload, Users, X } from 'lucide-react';
 import { Gender, Person, VoiceMemory } from '../types/family';
 import { VoiceMemoryPanel } from './VoiceMemoryPanel';
 import { PersonSearchSelect } from './PersonSearchSelect';
 import { compressImageFile } from '../utils/imageCompress';
 import { getInitials, persianCompare } from '../utils/persian';
 import { getEligibleChildren, getEligibleParents } from '../utils/treeOps';
+import {
+  WizardChildDraft,
+  childSurnameFor,
+  composeFullName,
+  deriveLastName,
+  resolveFatherLastName,
+  shouldAutoFillLastName,
+  splitFullName,
+} from '../utils/surnameInherit';
+import { WIZARD_STEPS, WIZARD_STEP_COUNT, nextStep, validateStep } from '../utils/wizardSteps';
+import { toPersianDigits } from '../utils/persian';
 
 export interface PersonFormValues {
   fullName: string;
+  lastName: string;
   nickname: string;
   gender: Gender;
   birthDate: string;
   birthPlace: string;
+  residence: string;
   isAlive: boolean;
   deathDate: string;
   deathPlace: string;
@@ -28,6 +41,7 @@ export interface PersonFormValues {
   motherId: string;
   spouseIds: string[];
   childIds: string[];
+  newChildren: WizardChildDraft[];
 }
 
 interface PersonModalProps {
@@ -72,7 +86,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   userEmail = null,
 }) => {
   const isNarratorOnly = mode === 'edit' && !canEditStructure && canEditNarrative;
-  const [fullName, setFullName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [autoFilledLastName, setAutoFilledLastName] = useState<string | null>(null);
+  const [residence, setResidence] = useState('');
+  const [step, setStep] = useState(0);
+  const [newChildren, setNewChildren] = useState<(WizardChildDraft & { key: string })[]>([]);
+  const fullName = composeFullName(firstName, lastName);
   const [nickname, setNickname] = useState('');
   const [gender, setGender] = useState<Gender>(defaultGender);
   const [birthDate, setBirthDate] = useState('');
@@ -142,9 +162,20 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     setConfirmDelete(false);
     setPhotoError('');
     setNameError('');
+    setStep(0);
+    setNewChildren([]);
 
     if (mode === 'edit' && initialPerson) {
-      setFullName(initialPerson.fullName);
+      {
+        const pm = new Map(people.map((p) => [p.id, p]));
+        const fId = initialPerson.parentIds.find((id) => pm.get(id)?.gender === 'male');
+        const hint = initialPerson.lastName?.trim() || resolveFatherLastName(fId, people) || deriveLastName(initialPerson);
+        const split = splitFullName(initialPerson.fullName, hint);
+        setFirstName(split.firstName);
+        setLastName(split.lastName);
+        setAutoFilledLastName(null);
+      }
+      setResidence(initialPerson.residence ?? '');
       setNickname(initialPerson.nickname ?? '');
       setGender(initialPerson.gender);
       setBirthDate(initialPerson.birthDate ?? '');
@@ -165,7 +196,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setSpouseIds(initialPerson.spouseIds.filter((id) => pMap.has(id)));
       setChildIds(people.filter((p) => p.parentIds.includes(initialPerson.id)).map((p) => p.id));
     } else {
-      setFullName('');
+      {
+        const inherited = resolveFatherLastName(defaultFatherId || undefined, people);
+        setFirstName('');
+        setLastName(inherited);
+        setAutoFilledLastName(inherited || null);
+      }
+      setResidence('');
       setNickname('');
       setGender(defaultGender);
       setBirthDate('');
@@ -199,17 +236,46 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim()) {
-      setNameError('لطفاً نام و نام خانوادگی عضو را وارد کنید.');
-      nameInputRef.current?.focus();
-      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const handleFatherChange = (id: string) => {
+    setFatherId(id);
+    const fl = resolveFatherLastName(id || undefined, people);
+    if (fl && shouldAutoFillLastName(lastName, autoFilledLastName)) {
+      setLastName(fl);
+      setAutoFilledLastName(fl);
+    }
+  };
+
+  const goTo = (target: number) => {
+    const res = nextStep(step, target, firstName);
+    setNameError(res.error ?? '');
+    setStep(res.step);
+    if (res.error) setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  const childSurname = childSurnameFor(
+    { id: editingId ?? '__new__', fullName, lastName, gender, isAlive, parentIds: [], spouseIds },
+    people
+  );
+
+  const doSave = () => {
+    const err = validateStep(0, firstName);
+    if (err) {
+      setStep(0);
+      setNameError(err);
+      setTimeout(() => nameInputRef.current?.focus(), 0);
       return;
     }
+    const finalLast = lastName.trim() || resolveFatherLastName(fatherId || undefined, people);
     setNameError('');
     onSubmit({
-      fullName: fullName.trim(),
+      fullName: composeFullName(firstName, finalLast),
+      lastName: finalLast,
+      residence: residence.trim(),
+      newChildren: isNarratorOnly
+        ? []
+        : newChildren
+            .filter((c) => c.name.trim())
+            .map((c) => ({ name: c.name.trim(), gender: c.gender, birthYear: c.birthYear?.trim() || undefined })),
       nickname: nickname.trim(),
       gender,
       birthDate: birthDate.trim(),
@@ -226,6 +292,15 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       spouseIds,
       childIds,
     });
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (step < WIZARD_STEP_COUNT - 1) {
+      goTo(step + 1);
+      return;
+    }
+    doSave();
   };
 
   return (
@@ -251,6 +326,39 @@ export const PersonModal: React.FC<PersonModalProps> = ({
           </button>
         </div>
 
+        {/* Wizard step indicator (sticky) */}
+        <div className="shrink-0 px-4 pt-3 pb-2.5 bg-white dark:bg-stone-950 border-b border-ivory-200 dark:border-stone-800">
+          <div className="flex items-center justify-between text-[11px] font-bold text-stone-500 dark:text-stone-400 mb-1.5">
+            <span>مرحله {toPersianDigits(step + 1)} از {toPersianDigits(WIZARD_STEP_COUNT)}</span>
+            <span className="text-emerald-800 dark:text-emerald-300">{WIZARD_STEPS[step]}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-ivory-200 dark:bg-stone-800 overflow-hidden mb-2">
+            <div
+              className="h-full rounded-full bg-emerald-700 transition-all duration-300"
+              style={{ width: `${((step + 1) / WIZARD_STEP_COUNT) * 100}%` }}
+            />
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            {WIZARD_STEPS.map((label, idx) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => goTo(idx)}
+                aria-current={idx === step ? 'step' : undefined}
+                className={`shrink-0 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                  idx === step
+                    ? 'bg-emerald-800 text-white border-emerald-800'
+                    : idx < step
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-700/30'
+                      : 'bg-white dark:bg-stone-900 text-stone-500 border-ivory-300 dark:border-stone-700'
+                }`}
+              >
+                {toPersianDigits(idx + 1)}. {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Form Body */}
         <form id="person-modal-form" onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-5 space-y-4">
@@ -260,92 +368,71 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           )}
 
-          {/* Photo Upload Row */}
-          <div className="flex items-center gap-4 p-3 rounded-2xl bg-white dark:bg-stone-950 border border-ivory-300/80 dark:border-stone-800">
-            {photo ? (
-              <img
-                src={photo}
-                alt={fullName || 'تصویر'}
-                className="w-16 h-16 rounded-2xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0"
-              />
-            ) : (
-              <div className="w-16 h-16 rounded-2xl bg-ivory-100 dark:bg-stone-800 text-emerald-800 dark:text-emerald-400 flex items-center justify-center font-extrabold text-lg shrink-0 border border-ivory-300 dark:border-stone-700">
-                {fullName ? getInitials(fullName) : <Camera className="w-6 h-6 opacity-60" />}
+          {step === 0 && (
+          <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
+            {people.length > 0 && (
+              <div>
+                <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                  پدر (از اعضای موجود)
+                </label>
+                <PersonSearchSelect
+                  mode="single"
+                  value={fatherId}
+                  onChange={handleFatherChange}
+                  candidates={fathers}
+                  allPeople={people}
+                  disabled={isNarratorOnly}
+                  emptyLabel="نامشخص / بدون پدر"
+                  placeholder="حداقل ۳ حرف از نام پدر را بنویسید..."
+                />
               </div>
             )}
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-stone-700 dark:text-stone-200 mb-1.5">
-                تصویر پرتره (اختیاری)
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-800/20 text-xs font-semibold cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  انتخاب تصویر
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePhotoUpload}
-                    className="hidden"
-                  />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                  نام *
                 </label>
-                {photo && (
-                  <button
-                    type="button"
-                    onClick={() => setPhoto(undefined)}
-                    className="px-2.5 py-1.5 rounded-xl text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
-                  >
-                    حذف تصویر
-                  </button>
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  required
+                  value={firstName}
+                  onChange={(e) => {
+                    setFirstName(e.target.value);
+                    if (nameError && e.target.value.trim()) setNameError('');
+                  }}
+                  placeholder="مثلاً: حاج میرزا کریم"
+                  className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 ${
+                    nameError
+                      ? 'border-rose-500 focus:ring-rose-500/35'
+                      : 'border-ivory-300 dark:border-stone-700 focus:ring-emerald-700/40'
+                  }`}
+                />
+                {nameError && (
+                  <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
+                    {nameError}
+                  </p>
                 )}
               </div>
-              {photoError && <p className="text-[11px] text-rose-600 mt-1">{photoError}</p>}
+              <div>
+                <label className="flex flex-wrap items-center gap-x-2 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                  نام خانوادگی
+                  {autoFilledLastName && lastName.trim() === autoFilledLastName.trim() && (
+                    <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      تکمیل خودکار از نام خانوادگی پدر
+                    </span>
+                  )}
+                </label>
+                <input
+                  type="text"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
+                  placeholder="مثلاً: ملازهی"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                />
+              </div>
             </div>
-          </div>
-
-          <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
-          {/* Name & Nickname */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
-                نام و نام خانوادگی *
-              </label>
-              <input
-                ref={nameInputRef}
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => {
-                  setFullName(e.target.value);
-                  if (nameError && e.target.value.trim()) setNameError('');
-                }}
-                placeholder="مثلاً: حاج میرزا کریم سپهری"
-                className={`w-full px-3.5 py-2.5 rounded-xl border bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 ${
-                  nameError
-                    ? 'border-rose-500 focus:ring-rose-500/35'
-                    : 'border-ivory-300 dark:border-stone-700 focus:ring-emerald-700/40'
-                }`}
-              />
-              {nameError && (
-                <p role="alert" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 mt-1">
-                  {nameError}
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
-                لقب یا عنوان (اختیاری)
-              </label>
-              <input
-                type="text"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                placeholder="مثلاً: بزرگ خاندان، عمو جلال"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
-              />
-            </div>
-          </div>
-
-          {/* Gender & Status */}
+{/* Gender & Status */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
@@ -408,31 +495,18 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             </div>
           </div>
 
-          {/* Family Links: Existing Father, Mother & Spouse */}
-          {people.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-800/20 dark:border-emerald-800/40 space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
-                <Users className="w-4 h-4" />
-                پیوندهای خانوادگی (انتخاب از اعضای موجود)
-              </div>
+          
+          </fieldset>
+          )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
-                    پدر (از اعضای موجود)
-                  </label>
-                  <PersonSearchSelect
-                    mode="single"
-                    value={fatherId}
-                    onChange={setFatherId}
-                    candidates={fathers}
-                    allPeople={people}
-                    disabled={isNarratorOnly}
-                    emptyLabel="نامشخص / بدون پدر"
-                    placeholder="حداقل ۳ حرف از نام پدر را بنویسید..."
-                  />
+          {step === 1 && (
+          <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
+            {people.length > 0 ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-800/20 dark:border-emerald-800/40 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-900 dark:text-emerald-300">
+                  <Users className="w-4 h-4" />
+                  مادر و همسر (انتخاب از اعضای موجود)
                 </div>
-
                 <div>
                   <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
                     مادر (از اعضای موجود)
@@ -448,7 +522,6 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                     placeholder="حداقل ۳ حرف از نام مادر را بنویسید..."
                   />
                 </div>
-              </div>
 
               {eligibleSpouses.length > 0 && (
                 <div>
@@ -468,10 +541,104 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                 </div>
               )}
 
-              {(eligibleChildren.length > 0 || childIds.length > 0) && (
+              
+              </div>
+            ) : (
+              <p className="text-xs text-stone-500">هنوز عضو دیگری برای پیوند وجود ندارد؛ «بعدی» را بزنید.</p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                لقب یا عنوان (اختیاری)
+              </label>
+              <input
+                type="text"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="مثلاً: بزرگ خاندان، عمو جلال"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+              />
+            </div>
+
+            </div>
+          </fieldset>
+          )}
+
+          {step === 2 && (
+          <fieldset disabled={!canEditStructure || isNarratorOnly} className="space-y-4 disabled:opacity-65">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-stone-950 border border-ivory-300/80 dark:border-stone-800 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300">افزودن چند فرزند جدید</div>
+                {childSurname && (
+                  <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    نام خانوادگی فرزندان: {childSurname}
+                  </span>
+                )}
+              </div>
+              {newChildren.map((c, idx) => (
+                <div key={c.key} className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-ivory-50 dark:bg-stone-900 border border-ivory-200 dark:border-stone-800">
+                  <span className="text-[11px] font-bold text-stone-400 w-5 text-center">{toPersianDigits(idx + 1)}</span>
+                  <input
+                    type="text"
+                    value={c.name}
+                    aria-label="نام فرزند"
+                    onChange={(e) => setNewChildren((prev) => prev.map((x) => (x.key === c.key ? { ...x, name: e.target.value } : x)))}
+                    placeholder="نام فرزند"
+                    className="flex-1 min-w-[8rem] px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                  />
+                  <div className="grid grid-cols-2 gap-1">
+                    {(['male', 'female'] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setNewChildren((prev) => prev.map((x) => (x.key === c.key ? { ...x, gender: g } : x)))}
+                        className={`px-2.5 py-2 rounded-lg text-xs font-bold border ${
+                          c.gender === g
+                            ? g === 'male' ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-rose-700 text-white border-rose-700'
+                            : 'bg-white dark:bg-stone-950 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                        }`}
+                      >
+                        {g === 'male' ? 'پسر' : 'دختر'}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={c.birthYear ?? ''}
+                    aria-label="سال تولد"
+                    onChange={(e) => setNewChildren((prev) => prev.map((x) => (x.key === c.key ? { ...x, birthYear: e.target.value } : x)))}
+                    placeholder="سال تولد"
+                    className="w-20 px-2 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                  />
+                  <button
+                    type="button"
+                    aria-label="حذف ردیف"
+                    onClick={() => setNewChildren((prev) => prev.filter((x) => x.key !== c.key))}
+                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  setNewChildren((prev) => [
+                    ...prev,
+                    { key: 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', gender: 'male', birthYear: '' },
+                  ])
+                }
+                className="w-full inline-flex items-center justify-center gap-1.5 py-3 rounded-xl border-2 border-dashed border-emerald-700/40 text-emerald-800 dark:text-emerald-300 text-sm font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+              >
+                <Plus className="w-4 h-4" />
+                {newChildren.length === 0 ? 'افزودن فرزند' : 'افزودن فرزند دیگر'}
+              </button>
+            </div>
+            {(eligibleChildren.length > 0 || childIds.length > 0) && (
                 <div>
                   <label className="flex items-center gap-1 text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
-                    فرزندان (از اعضای موجود)
+                    انتخاب از اعضای موجود (فرزندان)
                   </label>
                   <PersonSearchSelect
                     mode="multiple"
@@ -484,9 +651,12 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   />
                 </div>
               )}
-            </div>
+
+          </fieldset>
           )}
 
+          {step === 3 && (
+          <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
           {/* Birth Date & Place */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -510,6 +680,18 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                 value={birthPlace}
                 onChange={(e) => setBirthPlace(e.target.value)}
                 placeholder="مثلاً: یزد"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
+                محل سکونت
+              </label>
+              <input
+                type="text"
+                value={residence}
+                onChange={(e) => setResidence(e.target.value)}
+                placeholder="مثلاً تهران، زاهدان، هیدوچ..."
                 className="w-full px-3.5 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
               />
             </div>
@@ -559,8 +741,55 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             />
           </div>
 
+          
           </fieldset>
+          )}
 
+          {step === 4 && (
+          <div className="space-y-4">
+          {/* Photo Upload Row */}
+          <div className="flex items-center gap-4 p-3 rounded-2xl bg-white dark:bg-stone-950 border border-ivory-300/80 dark:border-stone-800">
+            {photo ? (
+              <img
+                src={photo}
+                alt={fullName || 'تصویر'}
+                className="w-16 h-16 rounded-2xl object-cover border border-ivory-300 dark:border-stone-700 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-ivory-100 dark:bg-stone-800 text-emerald-800 dark:text-emerald-400 flex items-center justify-center font-extrabold text-lg shrink-0 border border-ivory-300 dark:border-stone-700">
+                {fullName ? getInitials(fullName) : <Camera className="w-6 h-6 opacity-60" />}
+              </div>
+            )}
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-stone-700 dark:text-stone-200 mb-1.5">
+                تصویر پرتره (اختیاری)
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-800/20 text-xs font-semibold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  انتخاب تصویر
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    className="hidden"
+                  />
+                </label>
+                {photo && (
+                  <button
+                    type="button"
+                    onClick={() => setPhoto(undefined)}
+                    className="px-2.5 py-1.5 rounded-xl text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50"
+                  >
+                    حذف تصویر
+                  </button>
+                )}
+              </div>
+              {photoError && <p className="text-[11px] text-rose-600 mt-1">{photoError}</p>}
+            </div>
+          </div>
+
+          
           {/* Biography */}
           <div>
             <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1">
@@ -587,11 +816,10 @@ export const PersonModal: React.FC<PersonModalProps> = ({
             />
           )}
 
-          </div>
 
-          {/* Sticky mobile-safe footer so Submit is always visible & tappable on Android */}
-          <div className="shrink-0 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-white dark:bg-stone-950 flex flex-wrap items-center justify-between gap-3 border-t border-ivory-200 dark:border-stone-800">
-            {mode === 'edit' && canEditStructure && onDelete ? (
+          {mode === 'edit' && canEditStructure && onDelete && (
+            <div className="pt-2 border-t border-ivory-200 dark:border-stone-800">
+              {mode === 'edit' && canEditStructure && onDelete ? (
               confirmDelete ? (
                 <DangerConfirm
                   phrase={MEMBER_DELETE_PHRASE}
@@ -610,24 +838,58 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   حذف عضو
                 </button>
               )
-            ) : (
-              <div />
-            )}
+            )  : null}
+            </div>
+          )}
+          </div>
+          )}
 
-            <div className="flex items-center gap-2">
+          </div>
+
+          {/* Sticky wizard footer */}
+          <div className="shrink-0 px-4 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-white dark:bg-stone-950 flex items-center justify-between gap-2 border-t border-ivory-200 dark:border-stone-800">
+            {step === 0 ? (
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2.5 rounded-xl border border-ivory-300 dark:border-stone-700 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:bg-ivory-100 dark:hover:bg-stone-800"
+                className="px-4 py-3 rounded-xl border border-ivory-300 dark:border-stone-700 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:bg-ivory-100 dark:hover:bg-stone-800"
               >
                 انصراف
               </button>
+            ) : (
               <button
-                type="submit"
-                className="px-5 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-bold shadow-sm transition-colors"
+                type="button"
+                onClick={() => goTo(step - 1)}
+                className="px-4 py-3 rounded-xl border border-ivory-300 dark:border-stone-700 text-sm font-semibold text-stone-600 dark:text-stone-300 hover:bg-ivory-100 dark:hover:bg-stone-800"
               >
-                {mode === 'edit' ? 'ذخیره تغییرات' : 'ثبت در شجره‌نامه'}
+                قبلی
               </button>
+            )}
+            <div className="flex items-center gap-2">
+              {step > 0 && step < WIZARD_STEP_COUNT - 1 && firstName.trim() && (
+                <button
+                  type="button"
+                  onClick={doSave}
+                  className="px-3 py-3 rounded-xl text-xs font-bold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                >
+                  ذخیره همین الان
+                </button>
+              )}
+              {step < WIZARD_STEP_COUNT - 1 ? (
+                <button
+                  type="submit"
+                  className="min-w-[6.5rem] px-6 py-3 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-bold shadow-sm transition-colors"
+                >
+                  بعدی
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  className="px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold shadow-sm transition-colors"
+                >
+                  ثبت و ذخیره عضو
+                </button>
+              )}
             </div>
           </div>
         </form>

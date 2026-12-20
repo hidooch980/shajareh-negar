@@ -67,6 +67,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
           (p.nickname && p.nickname.includes(q)) ||
           (p.occupation && p.occupation.includes(q)) ||
           (p.birthPlace && p.birthPlace.includes(q)) ||
+          (p.residence && p.residence.includes(q)) ||
           (p.biography && p.biography.includes(q))
         );
       })
@@ -250,6 +251,12 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                       <div className="flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-gold-600 shrink-0" />
                         <span className="truncate">زادگاه: {p.birthPlace}</span>
+                      </div>
+                    )}
+                    {p.residence && (
+                      <div className="flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span className="truncate">محل سکونت: {p.residence}</span>
                       </div>
                     )}
                   </div>

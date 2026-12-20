@@ -12,6 +12,8 @@ export function createBlankPerson(partial: Partial<Person> & { fullName: string;
     gender: partial.gender,
     birthDate: partial.birthDate?.trim() || undefined,
     birthPlace: partial.birthPlace?.trim() || undefined,
+    residence: partial.residence?.trim() || undefined,
+    lastName: partial.lastName?.trim() || undefined,
     isAlive: partial.isAlive ?? true,
     deathDate: partial.isAlive === false ? partial.deathDate?.trim() || undefined : undefined,
     deathPlace: partial.isAlive === false ? partial.deathPlace?.trim() || undefined : undefined,
