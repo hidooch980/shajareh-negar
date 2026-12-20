@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, MapPin, Plus, Search, Users } from 'lucide-react';
+import { Briefcase, Edit3, FileSpreadsheet, GitBranch, GitFork, ImageDown, Loader2, MapPin, Plus, Search, Users } from 'lucide-react';
 import { Person } from '../types/family';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
 import { computeGenerations, formatParentNames } from '../utils/treeOps';
@@ -10,6 +10,7 @@ import {
   persianCompare,
   toPersianDigits,
 } from '../utils/persian';
+import { exportMemberCardPng } from '../utils/memberCardExport';
 
 interface MembersDirectoryProps {
   people: Person[];
@@ -18,6 +19,8 @@ interface MembersDirectoryProps {
   onAddRootPerson: () => void;
   onOpenKinship: () => void;
   onOpenCsvImport: () => void;
+  onOpenBatchAdd?: () => void;
+  projectTitle?: string;
   permissions?: ProjectPermissions;
 }
 
@@ -28,6 +31,8 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   onAddRootPerson,
   onOpenKinship,
   onOpenCsvImport,
+  onOpenBatchAdd,
+  projectTitle = 'شجره‌نامه خانوادگی',
   permissions,
 }) => {
   const perms = permissions ?? getProjectPermissions('owner');
@@ -35,6 +40,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'alive' | 'deceased'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [genFilter, setGenFilter] = useState<string>('all');
+  const [exportingCardId, setExportingCardId] = useState<string | null>(null);
 
   const genMap = useMemo(() => computeGenerations(people), [people]);
   const generations = useMemo(() => {
@@ -93,6 +99,16 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
             >
               <FileSpreadsheet className="w-4 h-4" />
               ورود گروهی CSV
+            </button>
+          )}
+          {perms.canAddRootPerson && onOpenBatchAdd && (
+            <button
+              type="button"
+              onClick={onOpenBatchAdd}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300 text-xs sm:text-sm font-bold"
+            >
+              <Users className="w-4 h-4" />
+              افزودن گروهی فرزندان
             </button>
           )}
           {perms.canAddRootPerson && (
@@ -247,6 +263,29 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                   >
                     <GitFork className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
                     نمایش روی نمودار
+                  </button>
+                  <button
+                    type="button"
+                    disabled={exportingCardId === p.id}
+                    onClick={async () => {
+                      setExportingCardId(p.id);
+                      try {
+                        await exportMemberCardPng(p, people, projectTitle);
+                      } catch {
+                        // Ignore cancel
+                      } finally {
+                        setExportingCardId(null);
+                      }
+                    }}
+                    title="دانلود یا اشتراک کارت تصویری عضو"
+                    className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 border border-gold-500/35 text-gold-800 dark:text-gold-300 text-xs font-semibold disabled:opacity-60"
+                  >
+                    {exportingCardId === p.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImageDown className="w-3.5 h-3.5" />
+                    )}
+                    کارت تصویری
                   </button>
                   {perms.canOpenPersonEditor(people, p.id) && (
                     <button

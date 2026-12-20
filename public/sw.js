@@ -1,4 +1,4 @@
-const CACHE_NAME = 'shajareh-negar-v8-4';
+const CACHE_NAME = 'shajareh-negar-v8-5';
 const PRECACHE_URLS = [
   './',
   './index.html',

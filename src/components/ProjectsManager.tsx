@@ -6,6 +6,7 @@ import {
   Lock,
   Cloud,
   Download,
+  FileCode2,
   FilePlus2,
   FolderOpen,
   History,
@@ -22,7 +23,8 @@ import { CsvImportPanel } from './CsvImportPanel';
 import { AppUpdateCard } from './UpdateBanner';
 import { PinSettingsCard } from './PinSettingsCard';
 import { decryptProjectBackup, encryptProjectBackup } from '../utils/encryptedBackup';
-import { parseProjectJson, serializeProjectJson } from '../utils/storage';
+import { createEmptyProject, parseProjectJson, serializeProjectJson } from '../utils/storage';
+import { exportProjectToGedcom, parseGedcomToPeople } from '../utils/gedcom';
 import { toPersianDigits } from '../utils/persian';
 import { saveBlobFile } from '../utils/fileDownload';
 import { CloudSyncStatus } from '../utils/cloudSync';
@@ -77,6 +79,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const encFileInputRef = useRef<HTMLInputElement>(null);
+  const gedcomFileInputRef = useRef<HTMLInputElement>(null);
   const [encExportPass, setEncExportPass] = useState('');
   const [encExportConfirm, setEncExportConfirm] = useState('');
   const [encImportPass, setEncImportPass] = useState('');
@@ -84,6 +87,55 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   const [encWorking, setEncWorking] = useState(false);
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0];
+
+  const handleExportGedcom = async () => {
+    if (!activeProject) return;
+    try {
+      const gedText = exportProjectToGedcom(activeProject);
+      const blob = new Blob([gedText], { type: 'text/plain;charset=utf-8' });
+      const safeName =
+        activeProject.name
+          .trim()
+          .replace(/[^\p{L}\p{N}_-]+/gu, '-')
+          .replace(/^-+|-+$/g, '') || 'shajareh';
+      await saveBlobFile(blob, `${safeName}.ged`, {
+        title: `فایل GEDCOM — ${activeProject.name}`,
+      });
+      setStatusMessage({
+        type: 'ok',
+        text: `فایل استاندارد GEDCOM با ${toPersianDigits(activeProject.people.length)} عضو آماده شد.`,
+      });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'ساخت فایل GEDCOM ناموفق بود.' });
+    }
+  };
+
+  const handleImportGedcom = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { people: parsedPeople, warnings } = parseGedcomToPeople(text);
+      if (parsedPeople.length === 0) {
+        setStatusMessage({
+          type: 'err',
+          text: warnings[0] || 'هیچ عضوی در فایل GEDCOM پیدا نشد.',
+        });
+        return;
+      }
+      const baseName = file.name.replace(/\.(ged|gedcom|txt)$/i, '').trim() || 'شجره‌نامه GEDCOM';
+      const importedProject = createEmptyProject(baseName);
+      importedProject.people = parsedPeople;
+      onImportProject(importedProject);
+      setStatusMessage({
+        type: 'ok',
+        text: `پروژه «${baseName}» با ${toPersianDigits(parsedPeople.length)} عضو از فایل GEDCOM وارد شد.`,
+      });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'خواندن فایل GEDCOM با خطا مواجه شد.' });
+    }
+  };
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -517,6 +569,49 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* GEDCOM 5.5.1 Standard Import & Export */}
+      <div className="p-5 rounded-3xl bg-white dark:bg-stone-900 border border-gold-500/40 dark:border-gold-500/30 shadow-xs space-y-3.5">
+        <div className="flex items-start gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-gold-500/15 text-gold-700 dark:text-gold-400 flex items-center justify-center shrink-0">
+            <FileCode2 className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-extrabold text-stone-900 dark:text-stone-100">
+              استاندارد جهانی شجره‌نامه (GEDCOM 5.5.1)
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 leading-relaxed">
+              تبادل کاملاً آفلاین شجره‌نامه با MyHeritage، Ancestry، FamilySearch و Gramps در فرمت استاندارد <span className="font-mono dir-ltr">.ged</span>
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            disabled={!activeProject}
+            onClick={handleExportGedcom}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 disabled:opacity-50 text-white text-xs font-extrabold transition-colors"
+          >
+            <Download className="w-4 h-4" />
+            خروجی استاندارد جهانی (GEDCOM)
+          </button>
+          <button
+            type="button"
+            onClick={() => gedcomFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-ivory-100 dark:bg-stone-800 hover:bg-ivory-200 dark:hover:bg-stone-700 border border-ivory-300 dark:border-stone-700 text-stone-800 dark:text-stone-100 text-xs font-extrabold transition-colors"
+          >
+            <Upload className="w-4 h-4 text-gold-600" />
+            ورود فایل GEDCOM (.ged)
+          </button>
+          <input
+            ref={gedcomFileInputRef}
+            type="file"
+            accept=".ged,.gedcom,text/plain"
+            onChange={handleImportGedcom}
+            className="hidden"
+          />
         </div>
       </div>
 

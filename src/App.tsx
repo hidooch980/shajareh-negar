@@ -55,6 +55,9 @@ import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { KinshipModal } from './components/KinshipModal';
+import { QuickBatchAddModal } from './components/QuickBatchAddModal';
+import { batchAddChildren, BatchChildRow } from './utils/batchAdd';
+import { toPersianDigits } from './utils/persian';
 import { AuthModal } from './components/AuthModal';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { PinLockScreen } from './components/PinLockScreen';
@@ -101,6 +104,9 @@ export const App: React.FC = () => {
   const [kinshipModal, setKinshipModal] = useState<{ open: boolean; initialId?: string | null }>({
     open: false,
   });
+  const [batchAddModal, setBatchAddModal] = useState<{ open: boolean; initialParentId?: string | null }>({
+    open: false,
+  });
   const [highlightedPathIds, setHighlightedPathIds] = useState<string[] | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => loadThemePreference() === 'dark');
 
@@ -110,6 +116,12 @@ export const App: React.FC = () => {
   const [collaboratorsModalOpen, setCollaboratorsModalOpen] = useState(false);
   const [activityLogModalOpen, setActivityLogModalOpen] = useState(false);
   const [exitToast, setExitToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string, durationMs = 2800) => {
+    setExitToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setExitToast(null), durationMs);
+  }, []);
   const bookLogTimerRef = useRef<number | null>(null);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
@@ -1195,6 +1207,8 @@ export const App: React.FC = () => {
             highlightedPathIds={highlightedPathIds}
             onClearHighlightedPath={() => setHighlightedPathIds(null)}
             onOpenKinship={(initialId) => setKinshipModal({ open: true, initialId })}
+            onOpenBatchAdd={(initialParentId) => setBatchAddModal({ open: true, initialParentId })}
+            projectTitle={activeProject.name}
             permissions={activePermissions}
           />
         )}
@@ -1210,6 +1224,8 @@ export const App: React.FC = () => {
             onAddRootPerson={() => setModalState({ open: true, kind: 'root' })}
             onOpenKinship={() => setKinshipModal({ open: true, initialId: selectedPersonId })}
             onOpenCsvImport={() => setActiveTab('projects')}
+            onOpenBatchAdd={() => setBatchAddModal({ open: true, initialParentId: selectedPersonId })}
+            projectTitle={activeProject.name}
             permissions={activePermissions}
           />
         )}
@@ -1298,6 +1314,45 @@ export const App: React.FC = () => {
             ? () => handleDeletePerson(modalState.person)
             : undefined
         }
+      />
+
+      <QuickBatchAddModal
+        isOpen={batchAddModal.open}
+        people={activeProject.people}
+        initialParentId={batchAddModal.initialParentId}
+        onClose={() => setBatchAddModal({ open: false })}
+        onSubmit={({
+          rows,
+          fatherId,
+          motherId,
+          linkParentsAsSpouses,
+        }: {
+          rows: BatchChildRow[];
+          fatherId: string | null;
+          motherId: string | null;
+          linkParentsAsSpouses: boolean;
+        }) => {
+          if (!activePermissions.canAddRootPerson) return;
+          const result = batchAddChildren(activeProject.people, rows, {
+            fatherId,
+            motherId,
+            linkParentsAsSpouses,
+          });
+          if (result.created.length === 0) return;
+          const namesPreview = result.created
+            .slice(0, 3)
+            .map((p) => p.fullName)
+            .join('، ');
+          mutateActiveProject(
+            (proj) => ({ ...proj, people: result.people }),
+            {
+              actionType: 'member_added',
+              detail: `افزودن گروهی ${toPersianDigits(result.created.length)} عضو (${namesPreview})`,
+            }
+          );
+          setSelectedPersonId(result.created[0].id);
+          showToast(`${toPersianDigits(result.created.length)} عضو جدید با موفقیت ثبت شدند.`);
+        }}
       />
 
       <KinshipModal

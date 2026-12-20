@@ -4,6 +4,8 @@ import {
   Edit3,
   GitBranch,
   Heart,
+  ImageDown,
+  Loader2,
   Maximize2,
   Network,
   Plus,
@@ -21,6 +23,7 @@ import { computeTreeLayout } from '../utils/layoutEngine';
 import { formatParentNames, getFamilyStats, getLineage } from '../utils/treeOps';
 import { FanChartView } from './FanChartView';
 import { formatLifespan, getInitials, toPersianDigits } from '../utils/persian';
+import { exportMemberCardPng } from '../utils/memberCardExport';
 
 interface TreeCanvasProps {
   people: Person[];
@@ -34,6 +37,8 @@ interface TreeCanvasProps {
   highlightedPathIds?: string[] | null;
   onClearHighlightedPath?: () => void;
   onOpenKinship: (initialPersonId?: string | null) => void;
+  onOpenBatchAdd?: (initialParentId?: string | null) => void;
+  projectTitle?: string;
   permissions?: ProjectPermissions;
 }
 
@@ -49,6 +54,8 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   highlightedPathIds,
   onClearHighlightedPath,
   onOpenKinship,
+  onOpenBatchAdd,
+  projectTitle = 'شجره‌نامه خانوادگی',
   permissions,
 }) => {
   const perms = permissions ?? getProjectPermissions('owner');
@@ -62,6 +69,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [highlightLineage, setHighlightLineage] = useState(false);
   const [viewMode, setViewMode] = useState<'tree' | 'fan'>('tree');
+  const [exportingCardId, setExportingCardId] = useState<string | null>(null);
 
   const layout = useMemo(() => computeTreeLayout(people), [people]);
   const stats = useMemo(() => getFamilyStats(people), [people]);
@@ -319,6 +327,20 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             <span className="hidden sm:inline">نسبت فامیلی</span>
           </button>
 
+          {perms.canAddRootPerson && onOpenBatchAdd && (
+            <button
+              type="button"
+              onClick={() => onOpenBatchAdd(selectedId)}
+              title="افزودن گروهی فرزندان"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 text-gold-800 dark:text-gold-300 border border-gold-500/35 text-xs font-bold shrink-0 transition-colors"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">افزودن گروهی فرزندان</span>
+              <span className="md:hidden">گروهی</span>
+            </button>
+          )}
+
+          {perms.canAddRootPerson && (
           <button
             onClick={onAddRootPerson}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs sm:text-sm font-semibold shadow-sm transition-colors shrink-0"
@@ -327,6 +349,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
             <span className="hidden sm:inline">افزودن عضو</span>
             <span className="sm:hidden">عضو جدید</span>
           </button>
+          )}
         </div>
       </div>
 
@@ -635,6 +658,28 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                     افزودن والد
                   </button>
                 )}
+              <button
+                type="button"
+                disabled={exportingCardId === selectedPerson.id}
+                onClick={async () => {
+                  setExportingCardId(selectedPerson.id);
+                  try {
+                    await exportMemberCardPng(selectedPerson, people, projectTitle);
+                  } catch {
+                    // Ignore user cancel
+                  } finally {
+                    setExportingCardId(null);
+                  }
+                }}
+                className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-gold-500/15 hover:bg-gold-500/25 text-gold-800 dark:text-gold-300 text-xs font-semibold border border-gold-500/35 disabled:opacity-60"
+              >
+                {exportingCardId === selectedPerson.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ImageDown className="w-3.5 h-3.5" />
+                )}
+                کارت تصویری
+              </button>
               <button
                 onClick={() => setHighlightLineage((v) => !v)}
                 className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
