@@ -96,10 +96,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v8.7-android"
+          TAG="v8.8-android"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" shajareh-negar-android.apk --clobber
             gh release edit "$TAG" --latest
           else
-            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۷ — بازسازی ساختار درختی، زوم دو‌انگشتی روان و کنترل‌های لمسی (APK امضاشده)"               --notes "نسخه ۸.۷.۰ امضاشده: بازسازی کامل چیدمان درختی بدون هم‌پوشانی با خطوط اتصال عمودی-افقی مرتب، زوم دو‌انگشتی لمسی (Pinch-to-Zoom) دقیق روی گوشی، جابه‌جایی روان با یک انگشت، نوار ابزار زوم لمسی با نمایش درصد و دکمه نمایش کل درخت."
+            gh release create "$TAG" shajareh-negar-android.apk               --latest               --title "شجره‌نگار نسخه ۸.۸ — نام خانوادگی خودکار از پدر، فرم مرحله‌ای بعدی/قبلی، افزودن چند فرزند و محل سکونت (APK امضاشده)"               --notes "نسخه ۸.۸.۰ امضاشده: تکمیل خودکار نام خانوادگی از پدر، فرم ثبت عضو پنج‌مرحله‌ای با دکمه‌های بعدی و قبلی، مرحله فرزندان با افزودن چند فرزند جدید، و فیلد محل سکونت."
           fi
