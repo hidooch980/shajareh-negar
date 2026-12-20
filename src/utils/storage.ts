@@ -88,6 +88,15 @@ export function defaultBookSettings(familyName = 'خاندان ما'): BookSetti
   };
 }
 
+export function normalizeProject(project: FamilyProject): FamilyProject {
+  return {
+    ...project,
+    people: Array.isArray(project.people) ? project.people : [],
+    gallery: Array.isArray(project.gallery) ? project.gallery : [],
+    bookSettings: project.bookSettings ?? defaultBookSettings(project.name || 'خاندان ما'),
+  };
+}
+
 export function createEmptyProject(name = 'شجره‌نامه جدید'): FamilyProject {
   const now = new Date().toISOString();
   return {

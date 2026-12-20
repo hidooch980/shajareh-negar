@@ -23,7 +23,7 @@ import { toPersianDigits } from '../utils/persian';
 interface PosterModalProps {
   isOpen: boolean;
   onClose: () => void;
-  project: FamilyProject;
+  project: FamilyProject | null | undefined;
   people?: Person[];
 }
 
@@ -41,7 +41,7 @@ export const PosterModal: React.FC<PosterModalProps> = ({
   project,
   people,
 }) => {
-  const effectivePeople = people ?? project.people;
+  const effectivePeople = people ?? project?.people ?? [];
   const [paperSize, setPaperSize] = useState<PosterPaperSize>('A1');
   const [orientation, setOrientation] = useState<PosterOrientation>('landscape');
   const [theme, setTheme] = useState<PosterTheme>('royal');
@@ -52,7 +52,7 @@ export const PosterModal: React.FC<PosterModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
 
   const poster = useMemo(() => {
-    if (!isOpen) return null;
+    if (!isOpen || !project) return null;
     return buildWallPosterSvg(project, effectivePeople, {
       paperSize,
       orientation,
@@ -64,7 +64,7 @@ export const PosterModal: React.FC<PosterModalProps> = ({
     });
   }, [isOpen, project, effectivePeople, paperSize, orientation, theme, customTitle, showDates, showClan]);
 
-  if (!isOpen || !poster) return null;
+  if (!isOpen || !project || !poster) return null;
 
   const baseFileName =
     (project.name || 'shajareh').replace(/[^\u0600-\u06FFa-zA-Z0-9_-]+/g, '-') +

@@ -24,7 +24,7 @@ import { toPersianDigits } from '../utils/persian';
 interface ShareLinkModalProps {
   isOpen: boolean;
   onClose: () => void;
-  project: FamilyProject;
+  project: FamilyProject | null | undefined;
 }
 
 const MAX_QR_URL_LENGTH = 2200;
@@ -41,7 +41,7 @@ export const ShareLinkModal: React.FC<ShareLinkModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !project) return;
     let cancelled = false;
     setCopied(false);
     setNotice(null);
@@ -70,7 +70,7 @@ export const ShareLinkModal: React.FC<ShareLinkModalProps> = ({
     }
   }, [encoded]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !project) return null;
 
   const copyText = async (text: string): Promise<boolean> => {
     try {

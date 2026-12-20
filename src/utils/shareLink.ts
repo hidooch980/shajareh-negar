@@ -396,7 +396,8 @@ export async function encodeSharePayload(
     hidePhotos: true,
   };
 
-  const { people: maskedPeople, maskedCount } = applyPrivacyMask(project.people, privacy);
+  const safePeople = Array.isArray(project?.people) ? project.people : [];
+  const { people: maskedPeople, maskedCount } = applyPrivacyMask(safePeople, privacy);
   const payload: SharedTreePayload = {
     v: 1,
     name: project.name,
@@ -480,7 +481,8 @@ export function buildReadOnlySnapshotJson(
     hideNotes: options?.hideNotes ?? false,
     hidePhotos: true,
   };
-  const { people: maskedPeople, maskedCount } = applyPrivacyMask(project.people, privacy);
+  const safePeople = Array.isArray(project?.people) ? project.people : [];
+  const { people: maskedPeople, maskedCount } = applyPrivacyMask(safePeople, privacy);
   const payload: SharedTreePayload = {
     v: 1,
     name: project.name,

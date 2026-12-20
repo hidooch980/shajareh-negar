@@ -14,6 +14,7 @@ import {
   clearUserStorage,
   loadActiveProjectId,
   loadProjectsFromStorage,
+  normalizeProject,
   stripSampleData,
   isSampleProject,
   createEmptyDefaultProject,
@@ -256,10 +257,10 @@ export const App: React.FC = () => {
 
   const isSharedReadOnly = Boolean(sharedProject);
 
-  const activeProject = useMemo(
-    () => sharedProject ?? (projects.find((p) => p.id === activeProjectId) ?? projects[0]),
-    [sharedProject, projects, activeProjectId]
-  );
+  const activeProject = useMemo(() => {
+    const raw = sharedProject ?? (projects.find((p) => p.id === activeProjectId) ?? projects[0]);
+    return raw ? normalizeProject(raw) : undefined;
+  }, [sharedProject, projects, activeProjectId]);
 
   const activePermissions = useMemo(
     () =>
@@ -410,7 +411,7 @@ export const App: React.FC = () => {
 
   // Guard against stale selectedPersonId after sync, restore, or project switch
   useEffect(() => {
-    if (selectedPersonId && activeProject && !activeProject.people.some((p) => p.id === selectedPersonId)) {
+    if (selectedPersonId && activeProject && !(activeProject.people ?? []).some((p) => p.id === selectedPersonId)) {
       setSelectedPersonId(null);
     }
   }, [activeProject, selectedPersonId]);
@@ -503,7 +504,7 @@ export const App: React.FC = () => {
         }
         setInviteNotice({
           type: 'ok',
-          text: `با موفقیت با نقش «${ROLE_META[res.role].label}» به شجره‌نامه «${res.projectName || 'خانوادگی'}» پیوستید.`,
+          text: `با موفقیت با نقش «${ROLE_META[res.role]?.label ?? res.role}» به شجره‌نامه «${res.projectName || 'خانوادگی'}» پیوستید.`,
         });
       } catch (err) {
         try {
@@ -1364,22 +1365,7 @@ export const App: React.FC = () => {
           onContinueOffline={handleContinueOffline}
           onRegisterBackHandler={handleRegisterAuthGateBack}
         />
-        {!isSharedReadOnly && (
-        <ShareLinkModal
-          isOpen={shareLinkModalOpen}
-          onClose={() => setShareLinkModalOpen(false)}
-          project={activeProject}
-        />
-      )}
-
-      <PosterModal
-        isOpen={posterModalOpen}
-        onClose={() => setPosterModalOpen(false)}
-        project={activeProject}
-        people={activeProject.people}
-      />
-
-      <UpdateBanner />
+        <UpdateBanner />
       </>
     );
   }
@@ -1837,6 +1823,21 @@ export const App: React.FC = () => {
           setForcePasswordChange(false);
           setAuthModalOpen(true);
         }}
+      />
+
+      {!isSharedReadOnly && (
+        <ShareLinkModal
+          isOpen={shareLinkModalOpen}
+          onClose={() => setShareLinkModalOpen(false)}
+          project={activeProject}
+        />
+      )}
+
+      <PosterModal
+        isOpen={posterModalOpen}
+        onClose={() => setPosterModalOpen(false)}
+        project={activeProject}
+        people={activeProject.people}
       />
 
       <UpdateBanner />
