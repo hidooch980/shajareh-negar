@@ -267,7 +267,6 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const uniqueClans = useMemo(() => extractUniqueClans(people), [people]);
   const uniqueSubBranches = useMemo(() => extractUniqueSubBranches(people, clan || undefined), [people, clan]);
 
-  if (!isOpen) return null;
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -453,6 +452,8 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     }
     doSave();
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">

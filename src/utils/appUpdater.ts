@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 
-export const APP_VERSION = '9.6.0';
-export const APP_BUILD_NUMBER = 26;
+export const APP_VERSION = '9.6.1';
+export const APP_BUILD_NUMBER = 27;
 export const GITHUB_REPO = 'hidooch980/shajareh-negar';
 export const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 export const LATEST_RELEASE_PAGE = `https://github.com/${GITHUB_REPO}/releases/latest`;
