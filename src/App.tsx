@@ -20,6 +20,7 @@ import {
   createEmptyDefaultProject,
   loadThemePreference,
   saveActiveProjectId,
+  runOneTimeV84FreshReset,
   saveProjectsToStorage,
   saveThemePreference,
 } from './utils/storage';
@@ -58,6 +59,7 @@ import { AuthModal } from './components/AuthModal';
 import { AuthGateScreen } from './components/AuthGateScreen';
 import { PinLockScreen } from './components/PinLockScreen';
 import { getIdleTimeoutMinutes, hasUserPin } from './utils/pinLock';
+import { isBiometricEnabled } from './utils/biometricAuth';
 import { CollaboratorsModal } from './components/CollaboratorsModal';
 import { ActivityLogModal } from './components/ActivityLogModal';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -170,10 +172,10 @@ export const App: React.FC = () => {
     }
   }, [projects, user, storageWarning]);
 
-  // Configurable idle auto-lock when user has a PIN configured
+  // Configurable idle auto-lock when user has a PIN or Biometric lock configured
   useEffect(() => {
     if (!user || isPinLocked) return;
-    if (!hasUserPin(user.id)) return;
+    if (!hasUserPin(user.id) && !isBiometricEnabled(user.id)) return;
     const timeoutMinutes = getIdleTimeoutMinutes(user.id);
     if (timeoutMinutes <= 0) return;
 
@@ -218,9 +220,16 @@ export const App: React.FC = () => {
     hideNativeSplashScreen();
   }, []);
 
-  // Keep latest modal & tab state in a ref for Android hardware Back button handling
+  // Keep latest modal, lock & tab state in a ref for Android hardware Back button handling
+  const authGateBackRef = useRef<(() => boolean) | null>(null);
+  const handleRegisterAuthGateBack = useCallback((handler: (() => boolean) | null) => {
+    authGateBackRef.current = handler;
+  }, []);
+
   const backStateRef = useRef({
     activeTab,
+    isPinLocked,
+    isSignedIn: Boolean(user),
     modalOpen: modalState.open,
     kinshipOpen: kinshipModal.open,
     authOpen: authModalOpen,
@@ -229,6 +238,8 @@ export const App: React.FC = () => {
   });
   backStateRef.current = {
     activeTab,
+    isPinLocked,
+    isSignedIn: Boolean(user),
     modalOpen: modalState.open,
     kinshipOpen: kinshipModal.open,
     authOpen: authModalOpen,
@@ -239,6 +250,13 @@ export const App: React.FC = () => {
   useEffect(() => {
     let toastTimer: number | null = null;
     const cleanup = registerAndroidBackHandler({
+      isLocked: () => backStateRef.current.isPinLocked,
+      handleCustomBack: () => {
+        if (!backStateRef.current.isSignedIn && authGateBackRef.current) {
+          return authGateBackRef.current();
+        }
+        return false;
+      },
       hasOpenModal: () => {
         const s = backStateRef.current;
         return s.activityOpen || s.collabOpen || s.authOpen || s.kinshipOpen || s.modalOpen;
@@ -265,6 +283,23 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Clear book activity debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (bookLogTimerRef.current) {
+        window.clearTimeout(bookLogTimerRef.current);
+        bookLogTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Guard against stale selectedPersonId after sync, restore, or project switch
+  useEffect(() => {
+    if (selectedPersonId && activeProject && !activeProject.people.some((p) => p.id === selectedPersonId)) {
+      setSelectedPersonId(null);
+    }
+  }, [activeProject, selectedPersonId]);
+
   const performCloudSync = useCallback(async (userId: string, userEmail?: string | null) => {
     setSyncStatus('syncing');
     setSyncError(null);
@@ -273,10 +308,12 @@ export const App: React.FC = () => {
         fetchCloudProjects(userId),
         userEmail ? fetchIncomingPendingInvites(userEmail).catch(() => []) : Promise.resolve([]),
       ]);
+      if (currentUserIdRef.current !== userId) return;
       const { merged, toUpload } = mergeProjectsByTimestamp(projectsRef.current, cloudProjects);
 
       if (toUpload.length > 0) {
         await upsertCloudProjects(userId, toUpload);
+        if (currentUserIdRef.current !== userId) return;
       }
 
       const removedSample = merged.filter((p) => isSampleProject(p));
@@ -303,6 +340,7 @@ export const App: React.FC = () => {
       setLastSyncedAt(new Date().toISOString());
       hasInitialSyncCompletedRef.current = true;
     } catch {
+      if (currentUserIdRef.current !== userId) return;
       setSyncStatus('error');
       setSyncError('همگام‌سازی ابری انجام نشد. اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.');
       // If offline on first login with no cached projects, still provide an editable fallback project
@@ -356,6 +394,10 @@ export const App: React.FC = () => {
   );
 
   const wipeSessionData = useCallback((userIdToClear?: string | null) => {
+    if (bookLogTimerRef.current) {
+      window.clearTimeout(bookLogTimerRef.current);
+      bookLogTimerRef.current = null;
+    }
     clearUserStorage(userIdToClear);
     hasInitialSyncCompletedRef.current = false;
     skipNextAutoSyncRef.current = true;
@@ -415,7 +457,7 @@ export const App: React.FC = () => {
   }, [isLocking, user?.id, wipeSessionData]);
 
   const handleQuickLock = useCallback(async () => {
-    if (user && hasUserPin(user.id)) {
+    if (user && (hasUserPin(user.id) || isBiometricEnabled(user.id))) {
       setIsPinLocked(true);
       return;
     }
@@ -425,6 +467,7 @@ export const App: React.FC = () => {
   // Listen to Supabase Auth session & recovery events
   useEffect(() => {
     let mounted = true;
+    runOneTimeV84FreshReset();
 
     supabase.auth
       .getSession()
@@ -438,6 +481,12 @@ export const App: React.FC = () => {
           void performCloudSync(currentUser.id, currentUser.email);
         } else {
           currentUserIdRef.current = null;
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          currentUserIdRef.current = null;
+          setUser(null);
         }
       })
       .finally(() => {
@@ -489,14 +538,18 @@ export const App: React.FC = () => {
       return;
     }
 
+    const activeUid = user.id;
     const timer = window.setTimeout(async () => {
+      if (currentUserIdRef.current !== activeUid) return;
       setSyncStatus('syncing');
       setSyncError(null);
       try {
-        await upsertCloudProjects(user.id, projectsRef.current);
+        await upsertCloudProjects(activeUid, projectsRef.current);
+        if (currentUserIdRef.current !== activeUid) return;
         setSyncStatus('synced');
         setLastSyncedAt(new Date().toISOString());
       } catch {
+        if (currentUserIdRef.current !== activeUid) return;
         setSyncStatus('error');
         setSyncError('ذخیره خودکار در ابر با خطا مواجه شد.');
       }
@@ -649,9 +702,12 @@ export const App: React.FC = () => {
             values.motherId || null,
             [...new Set([...res.newPerson.spouseIds, ...values.spouseIds])]
           );
+          const ensuredChildIds = values.childIds.includes(modalState.targetId)
+            ? values.childIds
+            : [modalState.targetId, ...values.childIds];
           return {
             ...proj,
-            people: syncChildrenLinks(withExtra, res.newPerson.id, values.gender, values.childIds),
+            people: syncChildrenLinks(withExtra, res.newPerson.id, values.gender, ensuredChildIds),
           };
         },
         { actionType: 'member_added', detail: values.fullName }
@@ -711,6 +767,7 @@ export const App: React.FC = () => {
       { actionType: 'member_deleted', detail: person.fullName }
     );
     if (selectedPersonId === person.id) setSelectedPersonId(null);
+    setHighlightedPathIds((prev) => (prev && prev.includes(person.id) ? null : prev));
     setModalState({ open: false });
   };
 
@@ -962,6 +1019,7 @@ export const App: React.FC = () => {
           darkMode={darkMode}
           onToggleDark={() => setDarkMode((d) => !d)}
           hasPendingInvite={Boolean(pendingInviteToken)}
+          onRegisterBackHandler={handleRegisterAuthGateBack}
         />
         <UpdateBanner />
       </>
@@ -1007,7 +1065,7 @@ export const App: React.FC = () => {
     : null;
 
   return (
-    <div className="min-h-screen bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100">
+    <div className="min-h-[100dvh] bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100">
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}

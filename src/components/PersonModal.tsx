@@ -230,7 +230,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
       <div className="w-full sm:max-w-xl max-h-[92dvh] bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-ivory-300 dark:border-stone-800 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-ivory-300 dark:border-stone-800 flex items-center justify-between bg-white dark:bg-stone-950">
+        <div className="shrink-0 px-5 py-4 border-b border-ivory-300 dark:border-stone-800 flex items-center justify-between bg-white dark:bg-stone-950">
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-emerald-950 dark:text-ivory-100">
               {title}
@@ -251,7 +251,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
         {/* Form Body */}
         <form id="person-modal-form" onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-5 space-y-4">
           {isNarratorOnly && (
             <div className="p-3 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-semibold leading-relaxed">
               حالت راوی خاطرات: شما می‌توانید تصویر، زندگی‌نامه و خاطرات این عضو را ویرایش و تکمیل کنید. مشخصات ساختاری و نسبت‌های والدین فقط توسط مدیر یا ویرایشگر قابل تغییر است.

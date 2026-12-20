@@ -97,7 +97,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-5 pb-24 md:pb-10 space-y-5">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
@@ -451,7 +451,7 @@ export const MemoriesView: React.FC<MemoriesViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-2xl w-full bg-white dark:bg-stone-900 rounded-3xl overflow-hidden shadow-2xl"
+            className="max-w-2xl w-full max-h-[92dvh] overflow-y-auto overscroll-contain bg-white dark:bg-stone-900 rounded-3xl shadow-2xl"
           >
             <div className="relative">
               <img

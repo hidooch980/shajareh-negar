@@ -3,6 +3,7 @@ import { CheckCircle2, Download, FileSpreadsheet, Upload } from 'lucide-react';
 import { Person } from '../types/family';
 import { generateSampleCsv, parseCsvToPeople } from '../utils/csvImport';
 import { toPersianDigits } from '../utils/persian';
+import { saveBlobFile } from '../utils/fileDownload';
 
 interface CsvImportPanelProps {
   existingPeople: Person[];
@@ -22,17 +23,10 @@ export const CsvImportPanel: React.FC<CsvImportPanelProps> = ({
     return parseCsvToPeople(rawText, existingPeople);
   }, [rawText, existingPeople]);
 
-  const handleDownloadSample = () => {
+  const handleDownloadSample = async () => {
     const csv = generateSampleCsv();
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'shajareh-negar-sample.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    await saveBlobFile(blob, 'shajareh-negar-sample.csv', { title: 'فایل نمونه CSV شجره‌نگار' });
   };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {

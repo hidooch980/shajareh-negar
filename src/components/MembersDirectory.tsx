@@ -68,7 +68,7 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
   }, [people, query, statusFilter, genderFilter, genFilter, genMap]);
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
           <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">

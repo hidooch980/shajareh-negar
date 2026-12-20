@@ -209,7 +209,7 @@ export const CollaboratorsModal: React.FC<CollaboratorsModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-ivory-300 dark:border-stone-800 shadow-2xl">
+      <div className="w-full sm:max-w-2xl max-h-[92dvh] overflow-y-auto overscroll-contain touch-pan-y bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-ivory-300 dark:border-stone-800 shadow-2xl">
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-ivory-50/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-ivory-300 dark:border-stone-800">
           <div className="flex items-center gap-2.5">

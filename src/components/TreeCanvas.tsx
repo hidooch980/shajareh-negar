@@ -158,11 +158,18 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
 
   const handleMouseUp = () => setIsDragging(false);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    setScale((prev) => Math.max(0.25, Math.min(2.2, prev * factor)));
-  };
+  // Attach non-passive wheel listener so preventDefault() works without passive-listener errors
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || viewMode !== 'tree') return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.09 : 0.92;
+      setScale((prev) => Math.max(0.25, Math.min(2.2, prev * factor)));
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [viewMode]);
 
   // Touch drag & pinch zoom
   const handleTouchStart = (e: React.TouchEvent) => {
@@ -172,6 +179,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
       setIsDragging(true);
       dragStartRef.current = { x: t.clientX, y: t.clientY, ox: offset.x, oy: offset.y };
     } else if (e.touches.length === 2) {
+      setIsDragging(false);
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       pinchRef.current = { dist: Math.hypot(dx, dy), scale };
@@ -338,10 +346,10 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        onWheel={handleWheel}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         className={`flex-1 relative overflow-hidden tree-canvas-bg select-none touch-none ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}

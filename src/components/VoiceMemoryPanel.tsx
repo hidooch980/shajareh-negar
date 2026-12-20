@@ -51,20 +51,32 @@ export const VoiceMemoryPanel: React.FC<VoiceMemoryPanelProps> = ({
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<number | null>(null);
   const recordedDurationRef = useRef(0);
+  const isUnmountedRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    isUnmountedRef.current = false;
     return () => {
-      if (timerRef.current) window.clearInterval(timerRef.current);
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.stop();
-        } catch {
-          // Ignore cleanup errors
+      isUnmountedRef.current = true;
+      if (timerRef.current) {
+        window.clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      if (mediaRecorderRef.current) {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.ondataavailable = null;
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          try {
+            mediaRecorderRef.current.stop();
+          } catch {
+            // Ignore cleanup errors
+          }
         }
+        mediaRecorderRef.current = null;
       }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
       }
     };
   }, []);
@@ -153,6 +165,10 @@ export const VoiceMemoryPanel: React.FC<VoiceMemoryPanelProps> = ({
         }
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
+        if (isUnmountedRef.current) {
+          chunksRef.current = [];
+          return;
+        }
         setIsRecording(false);
 
         const finalType = recorder.mimeType || mimeType || 'audio/webm';

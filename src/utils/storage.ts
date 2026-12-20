@@ -5,6 +5,41 @@ export const LEGACY_ACTIVE_KEY = 'shajareh_negar_active_v1';
 const USER_STORAGE_PREFIX = 'shajareh_negar_v1_user_';
 const USER_ACTIVE_PREFIX = 'shajareh_negar_active_v1_user_';
 const THEME_KEY = 'shajareh_negar_theme_v1';
+export const V84_FRESH_RESET_KEY = 'shajareh_v84_fresh_reset_done';
+
+/**
+ * One-time clean-slate reset for v8.4.0: removes any cached project keys from
+ * localStorage so deleted pre-v8.4 trees are never resurrected and re-uploaded.
+ * Preserves Supabase auth tokens, theme, PIN, and biometric settings.
+ */
+export function runOneTimeV84FreshReset(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    if (window.localStorage.getItem(V84_FRESH_RESET_KEY) === '1') return false;
+
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k) continue;
+      if (
+        k.startsWith(USER_STORAGE_PREFIX) ||
+        k.startsWith(USER_ACTIVE_PREFIX) ||
+        k === 'shajareh_negar_v1' ||
+        k === 'shajareh_negar_projects_v1' ||
+        k === LEGACY_ACTIVE_KEY
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.localStorage.removeItem(k);
+    }
+    window.localStorage.setItem(V84_FRESH_RESET_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export function getUserStorageKey(userId: string): string {
   return `${USER_STORAGE_PREFIX}${userId}`;
@@ -94,14 +129,17 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
   const obj = raw as Record<string, unknown>;
   if (typeof obj.name !== 'string' || !Array.isArray(obj.people)) return null;
 
-  const people: Person[] = [];
+  const seenIds = new Set<string>();
+  const rawPeople: Person[] = [];
   for (const item of obj.people) {
     if (!item || typeof item !== 'object') return null;
     const p = item as Record<string, unknown>;
-    if (typeof p.id !== 'string' || typeof p.fullName !== 'string') return null;
+    if (typeof p.id !== 'string' || !p.id.trim() || typeof p.fullName !== 'string') return null;
     if (p.gender !== 'male' && p.gender !== 'female') return null;
+    if (seenIds.has(p.id)) continue;
+    seenIds.add(p.id);
 
-    people.push({
+    rawPeople.push({
       id: p.id,
       fullName: p.fullName,
       nickname: typeof p.nickname === 'string' ? p.nickname : undefined,
@@ -124,16 +162,26 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
     });
   }
 
+  // Strip self-references, duplicate links, and dangling member IDs for graph integrity
+  const people: Person[] = rawPeople.map((p) => ({
+    ...p,
+    parentIds: [...new Set(p.parentIds)].filter((id) => id !== p.id && seenIds.has(id)).slice(0, 2),
+    spouseIds: [...new Set(p.spouseIds)].filter((id) => id !== p.id && seenIds.has(id)),
+  }));
+
   const gallery: GalleryItem[] = [];
   if (Array.isArray(obj.gallery)) {
+    const seenGalleryIds = new Set<string>();
     for (const g of obj.gallery) {
       if (!g || typeof g !== 'object') continue;
       const gi = g as Record<string, unknown>;
       if (
         typeof gi.id === 'string' &&
+        !seenGalleryIds.has(gi.id) &&
         typeof gi.title === 'string' &&
         typeof gi.imageDataUrl === 'string'
       ) {
+        seenGalleryIds.add(gi.id);
         gallery.push({
           id: gi.id,
           title: gi.title,
@@ -141,7 +189,7 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
           description: typeof gi.description === 'string' ? gi.description : undefined,
           imageDataUrl: gi.imageDataUrl,
           taggedMemberIds: Array.isArray(gi.taggedMemberIds)
-            ? gi.taggedMemberIds.filter((x): x is string => typeof x === 'string')
+            ? [...new Set(gi.taggedMemberIds.filter((x): x is string => typeof x === 'string' && seenIds.has(x)))]
             : [],
         });
       }

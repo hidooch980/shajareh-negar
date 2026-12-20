@@ -329,7 +329,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto bg-ivory-50 dark:bg-stone-950 border border-ivory-300 dark:border-stone-800 rounded-t-3xl sm:rounded-3xl shadow-2xl"
+        className="w-full sm:max-w-md max-h-[92dvh] overflow-y-auto overscroll-contain touch-pan-y bg-ivory-50 dark:bg-stone-950 border border-ivory-300 dark:border-stone-800 rounded-t-3xl sm:rounded-3xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-ivory-200 dark:border-stone-800 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md">
@@ -513,7 +513,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 )}
               </div>
 
-              <PinSettingsCard userId={user.id} onPinConfigChange={onPinConfigChange} />
+              <PinSettingsCard userId={user.id} userEmail={user.email ?? null} onPinConfigChange={onPinConfigChange} />
 
               <button
                 type="button"

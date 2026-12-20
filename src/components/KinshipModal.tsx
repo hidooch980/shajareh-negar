@@ -52,7 +52,7 @@ export const KinshipModal: React.FC<KinshipModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4">
       <div className="w-full sm:max-w-lg max-h-[90dvh] bg-ivory-50 dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-ivory-300 dark:border-stone-800 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-ivory-300 dark:border-stone-800 flex items-center justify-between bg-white dark:bg-stone-950">
+        <div className="shrink-0 px-5 py-4 border-b border-ivory-300 dark:border-stone-800 flex items-center justify-between bg-white dark:bg-stone-950">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-800/10 dark:bg-emerald-400/10 text-emerald-800 dark:text-emerald-400 flex items-center justify-center">
               <GitBranch className="w-5 h-5" />
@@ -75,7 +75,7 @@ export const KinshipModal: React.FC<KinshipModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-5 space-y-4 overflow-y-auto overscroll-contain touch-pan-y">
           {people.length < 2 ? (
             <p className="text-sm text-center text-stone-500 py-8">
               برای محاسبه نسبت فامیلی حداقل دو عضو در شجره‌نامه لازم است.

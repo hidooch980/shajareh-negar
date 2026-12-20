@@ -1,4 +1,5 @@
 import { Person, TreeLayout } from '../types/family';
+import { saveBlobFile } from './fileDownload';
 import { formatLifespan, getInitials } from './persian';
 
 function escapeXml(str: string): string {
@@ -82,16 +83,10 @@ export function generateTreeSvgString(
 </svg>`;
 }
 
-export function downloadSvgFile(svgContent: string, filename: string): void {
+export async function downloadSvgFile(svgContent: string, filename: string): Promise<void> {
   const blob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename.endsWith('.svg') ? filename : `${filename}.svg`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  const finalName = filename.endsWith('.svg') ? filename : `${filename}.svg`;
+  await saveBlobFile(blob, finalName, { title: 'نمودار شجره‌نامه (SVG)' });
 }
 
 export async function downloadTreePng(
@@ -135,15 +130,10 @@ export async function downloadTreePng(
           reject(new Error('ساخت فایل PNG ناموفق بود.'));
           return;
         }
-        const pngUrl = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = pngUrl;
-        a.download = filename.endsWith('.png') ? filename : `${filename}.png`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(pngUrl);
-        resolve();
+        const finalName = filename.endsWith('.png') ? filename : `${filename}.png`;
+        void saveBlobFile(blob, finalName, { title: title || 'تصویر شجره‌نامه' })
+          .then(() => resolve())
+          .catch((err) => reject(err));
       }, 'image/png');
     };
     img.src = url;

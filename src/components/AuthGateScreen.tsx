@@ -1,30 +1,31 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
+  Fingerprint,
   KeyRound,
   Loader2,
   Lock,
+  LogIn,
   Mail,
   Moon,
   ShieldCheck,
-  Sparkles,
   Sun,
   UserPlus,
-  ArrowRight,
-  BookOpen,
-  GitBranch,
-  Images,
-  LogIn,
-  Network,
-  TreePine,
-  Users,
 } from 'lucide-react';
 import { getAuthRedirectUrl, supabase } from '../lib/supabase';
 import { APP_VERSION } from '../utils/appUpdater';
+import {
+  hasStoredBiometricLogin,
+  isBiometricAvailable,
+  loginWithBiometricCredentials,
+  saveNativeBiometricLoginCredentials,
+} from '../utils/biometricAuth';
 import { evaluatePasswordStrength, translateAuthError } from '../utils/cloudSync';
+import { isNativePlatform } from '../utils/nativeAndroid';
 import { toPersianDigits } from '../utils/persian';
 
 type GateTab = 'signin' | 'signup' | 'reset';
@@ -33,50 +34,59 @@ interface AuthGateScreenProps {
   darkMode: boolean;
   onToggleDark: () => void;
   hasPendingInvite: boolean;
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
 export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
   darkMode,
   onToggleDark,
   hasPendingInvite,
+  onRegisterBackHandler,
 }) => {
   const [tab, setTab] = useState<GateTab>('signin');
-  const [screenView, setScreenView] = useState<'landing' | 'auth'>('landing');
-
-  // Android hardware back / browser back returns from auth to landing
-  useEffect(() => {
-    const onPop = () => setScreenView('landing');
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-
-  const openAuth = (nextTab: GateTab) => {
-    setTab(nextTab);
-    setFeedback(null);
-    setScreenView('auth');
-    try {
-      window.history.pushState({ shajarehAuth: true }, '');
-    } catch {
-      /* ignore */
-    }
-    window.scrollTo?.(0, 0);
-  };
-
-  const backToLanding = () => {
-    if (window.history.state?.shajarehAuth) {
-      window.history.back();
-    } else {
-      setScreenView('landing');
-    }
-  };
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
-  const [magicLoading, setMagicLoading] = useState(false);
+  const [biometricLoading, setBiometricLoading] = useState(false);
+  const [nativeBiometricReady, setNativeBiometricReady] = useState(false);
+  const [hasSavedBioLogin, setHasSavedBioLogin] = useState(false);
+  const [rememberForBiometric, setRememberForBiometric] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const saved = hasStoredBiometricLogin();
+    setHasSavedBioLogin(saved);
+    if (isNativePlatform()) {
+      isBiometricAvailable()
+        .then((res) => {
+          if (active && res.available && res.kind === 'native') {
+            setNativeBiometricReady(true);
+          }
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Hardware Android Back returns from signup/reset back to signin
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+    onRegisterBackHandler(() => {
+      if (tab !== 'signin') {
+        setTab('signin');
+        setFeedback(null);
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [onRegisterBackHandler, tab]);
 
   const strength = evaluatePasswordStrength(password);
   const strengthColor =
@@ -98,7 +108,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     setFeedback(null);
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
-      setFeedback({ type: 'err', text: 'لطفاً ایمیل و رمز عبور را وارد کنید.' });
+      setFeedback({ type: 'err', text: 'لطفاً نام کاربری (ایمیل) و رمز عبور را وارد کنید.' });
       return;
     }
 
@@ -112,10 +122,13 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         setFeedback({ type: 'err', text: translateAuthError(error.message) });
         return;
       }
+      if (nativeBiometricReady && rememberForBiometric) {
+        await saveNativeBiometricLoginCredentials(trimmedEmail, password).catch(() => {});
+      }
       setPassword('');
       setFeedback({
         type: 'ok',
-        text: 'ورود موفق! در حال بازیابی امن شجره‌نامه‌های شما...',
+        text: 'ورود موفق! در حال ورود به برنامه...',
       });
     } catch (err) {
       setFeedback({
@@ -127,24 +140,22 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     }
   };
 
-  const handleMagicLink = async () => {
+  const handleBiometricSignIn = async () => {
+    if (biometricLoading || loading) return;
     setFeedback(null);
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setFeedback({
-        type: 'err',
-        text: 'ابتدا آدرس ایمیل خود را وارد کنید تا لینک ورود ارسال شود.',
-      });
-      return;
-    }
-
-    setMagicLoading(true);
+    setBiometricLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: trimmedEmail,
-        options: {
-          emailRedirectTo: getAuthRedirectUrl(),
-        },
+      const creds = await loginWithBiometricCredentials();
+      if (!creds) {
+        setFeedback({
+          type: 'err',
+          text: 'اطلاعات ورود با اثر انگشت روی دستگاه یافت نشد. یک بار با ایمیل و رمز عبور وارد شوید.',
+        });
+        return;
+      }
+      const { error } = await supabase.auth.signInWithPassword({
+        email: creds.email,
+        password: creds.password,
       });
       if (error) {
         setFeedback({ type: 'err', text: translateAuthError(error.message) });
@@ -152,15 +163,15 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
       }
       setFeedback({
         type: 'ok',
-        text: 'لینک ورود امن به ایمیل شما ارسال شد. صندوق ورودی (و پوشه Spam) را بررسی و روی لینک کلیک کنید.',
+        text: 'ورود با اثر انگشت تأیید شد! در حال ورود به برنامه...',
       });
-    } catch (err) {
+    } catch {
       setFeedback({
         type: 'err',
-        text: translateAuthError(err instanceof Error ? err.message : ''),
+        text: 'احراز هویت با اثر انگشت لغو شد یا ناموفق بود.',
       });
     } finally {
-      setMagicLoading(false);
+      setBiometricLoading(false);
     }
   };
 
@@ -197,17 +208,20 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
         setFeedback({ type: 'err', text: translateAuthError(error.message) });
         return;
       }
+      if (data.session && nativeBiometricReady && rememberForBiometric) {
+        await saveNativeBiometricLoginCredentials(trimmedEmail, password).catch(() => {});
+      }
       setPassword('');
       setConfirmPassword('');
       if (data.session) {
         setFeedback({
           type: 'ok',
-          text: 'حساب کاربری شما ساخته شد! در حال ورود به فضای امن شجره‌نگار...',
+          text: 'حساب کاربری شما ساخته شد! در حال ورود به برنامه...',
         });
       } else {
         setFeedback({
           type: 'ok',
-          text: 'ثبت‌نام انجام شد! لطفاً ایمیل خود را بررسی کرده و روی لینک تأیید کلیک کنید، سپس از تب ورود وارد شوید.',
+          text: 'ثبت‌نام انجام شد! لطفاً ایمیل خود را بررسی کرده و روی لینک تأیید کلیک کنید، سپس وارد شوید.',
         });
       }
     } catch (err) {
@@ -240,7 +254,7 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
       }
       setFeedback({
         type: 'ok',
-        text: 'لینک بازیابی رمز عبور به ایمیل شما ارسال شد. پس از کلیک روی لینک، رمز جدید را تنظیم کنید.',
+        text: 'لینک بازیابی رمز عبور به ایمیل شما ارسال شد.',
       });
     } catch (err) {
       setFeedback({
@@ -252,227 +266,74 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
     }
   };
 
-  if (screenView === 'landing') {
-    const features = [
-      { icon: TreePine, title: 'رسم شجره‌نامه تعاملی و نمودار دایره‌ای', text: 'نمایش نسل‌به‌نسل با جستجوی هوشمند' },
-      { icon: BookOpen, title: 'استودیو کتاب و خروجی چاپ و EPUB', text: 'طراحی جلد، صفحه‌بندی چاپی و کتاب الکترونیکی' },
-      { icon: Network, title: 'نسبت‌یاب هوشمند فامیلی', text: 'پیدا کردن دقیق نسبت خویشاوندی بین اعضای خانواده' },
-      { icon: Images, title: 'گالری خاطرات و صدای ماندگار', text: 'ثبت عکس‌ها و خاطرات صوتی با کد QR داخل کتاب' },
-      { icon: Users, title: 'همکاری خانوادگی با تعیین نقش', text: 'دعوت از راویان و ویرایشگران با سطح دسترسی مشخص' },
-      { icon: ShieldCheck, title: 'امنیت و پشتیبان‌گیری رمزنگاری‌شده', text: 'حساب ابری اختصاصی، قفل پین‌کد و پشتیبان AES-256' },
-    ];
-    const steps = ['ورود یا ساخت حساب کاربری', 'ثبت اعضای خانواده و خاطرات', 'مشاهده درخت، چاپ کتاب یا ذخیره پشتیبان امن'];
-    return (
-      <div dir="rtl" className="min-h-[100dvh] w-full overflow-x-hidden bg-ivory-50 dark:bg-stone-950 text-stone-800 dark:text-stone-100 pb-[env(safe-area-inset-bottom)]">
-        <header className="sticky top-0 z-20 bg-emerald-950/95 backdrop-blur-md border-b border-gold-400/30 pt-[env(safe-area-inset-top)]">
-          <div className="max-w-5xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-xl bg-gold-500/20 border border-gold-400/40 flex items-center justify-center text-gold-300">
-                <GitBranch className="w-5 h-5" />
-              </div>
-              <span className="font-extrabold text-lg text-ivory-50">شجره‌نگار</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={onToggleDark} title={darkMode ? 'حالت روشن' : 'حالت تاریک'} className="w-9 h-9 rounded-xl flex items-center justify-center bg-white/10 text-gold-300 border border-gold-400/30">
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-              <button type="button" onClick={() => openAuth('signin')} className="h-9 px-4 rounded-xl bg-gold-500 hover:bg-gold-400 text-emerald-950 font-bold text-sm flex items-center gap-1.5">
-                <LogIn className="w-4 h-4" /> ورود
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {hasPendingInvite && (
-          <div className="max-w-5xl mx-auto px-4 mt-4">
-            <div className="rounded-2xl border border-gold-400/60 bg-gold-500/15 px-4 py-3 flex items-start gap-3 text-sm">
-              <Mail className="w-5 h-5 text-gold-600 dark:text-gold-300 shrink-0 mt-0.5" />
-              <p className="leading-relaxed font-bold">شما برای همکاری در ثبت یک شجره‌نامه دعوت شده‌اید — برای مشاهده و همکاری وارد حساب خود شوید</p>
-            </div>
-          </div>
-        )}
-
-        <section className="max-w-5xl mx-auto px-4 pt-10 pb-8 text-center">
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-emerald-900 border border-gold-400/50 flex items-center justify-center text-gold-300 shadow-lg mb-5">
-            <TreePine className="w-8 h-8" />
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-emerald-900 dark:text-gold-300 mb-3">شجره‌نگار</h1>
-          <p className="text-base sm:text-lg leading-loose text-stone-700 dark:text-stone-300 max-w-2xl mx-auto">
-            سامانه اختصاصی ثبت شجره‌نامه، نگهداری میراث خانوادگی و تبدیل آن به کتاب یادگاری
-          </p>
-          <div className="mt-6 max-w-2xl mx-auto rounded-2xl border border-emerald-700/30 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-3 flex items-start gap-3 text-right text-sm">
-            <Lock className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
-            <p className="leading-relaxed"><b>حریم خصوصی:</b> اطلاعات شجره‌نامه هر خاندان کاملاً محرمانه است و صرفاً پس از ورود به حساب کاربری نمایش داده می‌شود.</p>
-          </div>
-          <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
-            <button type="button" onClick={() => openAuth('signin')} className="h-12 px-6 rounded-2xl bg-emerald-800 hover:bg-emerald-700 text-ivory-50 font-bold flex items-center justify-center gap-2 shadow-lg">
-              <LogIn className="w-5 h-5" /> ورود به حساب کاربری
-            </button>
-            <button type="button" onClick={() => openAuth('signup')} className="h-12 px-6 rounded-2xl border-2 border-gold-500 text-gold-700 dark:text-gold-300 hover:bg-gold-500/10 font-bold flex items-center justify-center gap-2">
-              <UserPlus className="w-5 h-5" /> ساخت حساب جدید
-            </button>
-          </div>
-        </section>
-
-        <section className="max-w-5xl mx-auto px-4 pb-10">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {features.map(({ icon: Icon, title, text }) => (
-              <div key={title} className="rounded-2xl bg-white dark:bg-stone-900 border border-ivory-200 dark:border-stone-800 p-5 shadow-sm">
-                <div className="w-11 h-11 rounded-xl bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-gold-300 flex items-center justify-center mb-3">
-                  <Icon className="w-5 h-5" />
-                </div>
-                <h3 className="font-extrabold text-emerald-900 dark:text-ivory-50 mb-1">{title}</h3>
-                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">{text}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="max-w-5xl mx-auto px-4 pb-10">
-          <h2 className="text-2xl font-extrabold text-center text-emerald-900 dark:text-gold-300 mb-6">چگونه کار می‌کند؟</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {steps.map((st, i) => (
-              <div key={st} className="rounded-2xl bg-white dark:bg-stone-900 border border-ivory-200 dark:border-stone-800 p-5 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-full bg-gold-500 text-emerald-950 font-extrabold flex items-center justify-center shrink-0">{toPersianDigits(String(i + 1))}</span>
-                <span className="font-bold text-sm leading-relaxed">{st}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <footer className="bg-emerald-950 text-ivory-50 px-4 py-8 text-center">
-          <p className="font-bold mb-4">میراث خانوادگی خود را همین امروز ثبت کنید</p>
-          <button type="button" onClick={() => openAuth('signin')} className="h-11 px-6 rounded-2xl bg-gold-500 hover:bg-gold-400 text-emerald-950 font-bold inline-flex items-center gap-2">
-            <Sparkles className="w-4 h-4" /> شروع کنید
-          </button>
-          <div className="mt-5">
-            <span className="text-xs font-bold px-3 py-1 rounded-full border border-gold-400/40 text-gold-300">نسخه ۸.۳</span>
-          </div>
-        </footer>
-      </div>
-    );
-  }
-
   return (
     <div
       dir="rtl"
-      className="min-h-[100dvh] w-full relative overflow-x-hidden flex flex-col justify-center items-center px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-gradient-to-b from-emerald-950 via-emerald-950 to-stone-950 dark:from-stone-950 dark:via-emerald-950/90 dark:to-stone-950 text-stone-800 dark:text-stone-100"
+      className="min-h-[100dvh] w-full relative overflow-y-auto overflow-x-clip flex flex-col items-center px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.75rem,env(safe-area-inset-bottom))] bg-gradient-to-b from-emerald-950 via-emerald-950 to-stone-950 text-stone-800 dark:text-stone-100"
     >
       {/* Subtle heritage radial glow */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-gold-500/15 blur-3xl" />
-        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-emerald-500/15 blur-3xl" />
+        <div className="absolute -top-28 left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full bg-gold-500/12 blur-3xl" />
+        <div className="absolute -bottom-36 -left-24 w-[380px] h-[380px] rounded-full bg-emerald-600/15 blur-3xl" />
       </div>
 
-      {/* Top-left theme toggle */}
-      <button
-        type="button"
-        onClick={onToggleDark}
-        title={darkMode ? 'حالت روشن' : 'حالت تاریک'}
-        className="fixed top-[max(1rem,env(safe-area-inset-top))] left-4 z-20 w-10 h-10 rounded-xl flex items-center justify-center bg-white/10 hover:bg-white/20 text-gold-300 border border-gold-400/30 backdrop-blur-md transition-colors"
-      >
-        {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
-      </button>
-
-      <div className="relative z-10 w-full max-w-md space-y-4">
+      {/* Top bar: dark mode toggle */}
+      <div className="relative z-10 w-full max-w-md flex items-center justify-end mb-2">
         <button
           type="button"
-          onClick={backToLanding}
-          className="flex items-center gap-1.5 text-sm font-bold text-gold-300 hover:text-gold-200"
+          onClick={onToggleDark}
+          title={darkMode ? 'حالت روشن' : 'حالت تاریک'}
+          className="w-10 h-10 rounded-2xl flex items-center justify-center bg-white/10 hover:bg-white/15 border border-white/15 text-ivory-100 backdrop-blur-md transition-colors"
         >
-          <ArrowRight className="w-4 h-4" /> بازگشت به صفحه توضیحات
+          {darkMode ? <Sun className="w-4 h-4 text-gold-300" /> : <Moon className="w-4 h-4" />}
         </button>
-        {/* Pending narrator invitation banner */}
-        {hasPendingInvite && (
-          <div className="rounded-2xl border border-gold-400/50 bg-gold-500/15 backdrop-blur-md px-4 py-3 text-ivory-50 flex items-start gap-3 shadow-lg">
-            <div className="w-9 h-9 rounded-xl bg-gold-500/25 border border-gold-400/40 flex items-center justify-center shrink-0 text-gold-300">
-              <Mail className="w-4 h-4" />
-            </div>
-            <div className="text-xs leading-relaxed">
-              <p className="font-extrabold text-gold-300 mb-0.5">
-                دعوت‌نامه شجره‌نامه خانوادگی
-              </p>
-              <p className="text-ivory-100/90">
-                دعوت‌نامه شجره‌نامه خانوادگی — برای مشاهده یا همکاری وارد حساب خود شوید یا ثبت‌نام کنید
-              </p>
-            </div>
-          </div>
-        )}
+      </div>
 
-        {/* Brand Crest */}
-        <div className="text-center space-y-2.5">
-          <div className="mx-auto w-20 h-20 rounded-3xl p-1 bg-gradient-to-br from-gold-400 via-gold-500 to-emerald-700 shadow-2xl shadow-black/40">
-            <div className="w-full h-full rounded-[20px] overflow-hidden bg-emerald-950 flex items-center justify-center">
-              <img src="./icon.svg" alt="نشان شجره‌نگار" className="w-full h-full object-cover" />
+      {/* Centered minimalist login card */}
+      <div className="relative z-10 w-full max-w-md my-auto py-2">
+        <div className="flex flex-col items-center text-center mb-5">
+          <div className="w-16 h-16 rounded-2xl p-1 bg-gradient-to-br from-gold-400 via-gold-500 to-emerald-700 shadow-2xl mb-3">
+            <div className="w-full h-full rounded-[13px] overflow-hidden bg-emerald-950 flex items-center justify-center">
+              <img src="./icon.svg" alt="شجره‌نگار" className="w-full h-full object-cover" />
             </div>
           </div>
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-ivory-50">
-              شجره‌نگار
-            </h1>
-            <p className="text-xs sm:text-sm text-emerald-200/85 mt-1">
-              آرشیو امن شجره‌نامه، خاطرات و کتاب نفیس خاندان
-            </p>
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-900/70 border border-gold-400/35 text-[11px] font-bold text-gold-300 shadow-sm">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>محافظت‌شده با احراز هویت ایمیل و امنیت RLS</span>
-          </div>
+          <h1 className="text-2xl font-black text-ivory-50 tracking-tight">شجره‌نگار</h1>
+          <p className="text-xs text-ivory-200/75 mt-1">
+            {tab === 'signin'
+              ? 'ورود به حساب کاربری'
+              : tab === 'signup'
+                ? 'ساخت حساب کاربری جدید'
+                : 'بازیابی رمز عبور'}
+          </p>
         </div>
 
-        {/* Main Auth Card */}
         <div className="rounded-3xl bg-ivory-50 dark:bg-stone-900 border border-gold-500/30 dark:border-stone-800 shadow-2xl overflow-hidden">
-          {/* 3-Tab Switcher */}
-          <div className="p-2 bg-ivory-100/90 dark:bg-stone-950/70 border-b border-ivory-200 dark:border-stone-800">
-            <div className="grid grid-cols-3 gap-1">
+          {hasPendingInvite && (
+            <div className="px-5 py-3 bg-emerald-900/95 text-ivory-50 text-xs font-semibold flex items-center gap-2 border-b border-gold-500/25">
+              <ShieldCheck className="w-4 h-4 text-gold-400 shrink-0" />
+              <span>دعوت‌نامه همکاری آماده است؛ برای پیوستن وارد شوید.</span>
+            </div>
+          )}
+
+          <div className="p-5 sm:p-6 space-y-4">
+            {tab !== 'signin' && (
               <button
                 type="button"
                 onClick={() => switchTab('signin')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 ${
-                  tab === 'signin'
-                    ? 'bg-emerald-800 text-white shadow-sm'
-                    : 'text-stone-600 dark:text-stone-400 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
-                }`}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 dark:text-emerald-400 hover:underline"
               >
-                <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>ورود با ایمیل</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+                بازگشت به صفحه ورود
               </button>
-              <button
-                type="button"
-                onClick={() => switchTab('signup')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 ${
-                  tab === 'signup'
-                    ? 'bg-emerald-800 text-white shadow-sm'
-                    : 'text-stone-600 dark:text-stone-400 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
-                }`}
-              >
-                <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>ثبت‌نام جدید</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => switchTab('reset')}
-                className={`py-2.5 px-2 rounded-2xl text-xs font-extrabold transition-all flex items-center justify-center gap-1 ${
-                  tab === 'reset'
-                    ? 'bg-emerald-800 text-white shadow-sm'
-                    : 'text-stone-600 dark:text-stone-400 hover:bg-ivory-200/70 dark:hover:bg-stone-800'
-                }`}
-              >
-                <KeyRound className="w-3.5 h-3.5 shrink-0" />
-                <span>بازیابی رمز</span>
-              </button>
-            </div>
-          </div>
+            )}
 
-          <div className="p-5 sm:p-6 space-y-4">
             {feedback && (
               <div
                 role="alert"
-                className={`rounded-2xl px-3.5 py-3 text-xs font-semibold flex items-start gap-2.5 border ${
+                className={`p-3 rounded-2xl text-xs font-semibold flex items-start gap-2 border ${
                   feedback.type === 'ok'
-                    ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                    : 'bg-rose-50 dark:bg-rose-950/50 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 border-emerald-200 dark:border-emerald-800'
+                    : 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-200 border-rose-200 dark:border-rose-800'
                 }`}
               >
                 {feedback.type === 'ok' ? (
@@ -484,43 +345,34 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
               </div>
             )}
 
-            {/* SIGN IN TAB */}
             {tab === 'signin' && (
               <form onSubmit={handleSignIn} className="space-y-3.5">
                 <div>
-                  <label
-                    htmlFor="gate-signin-email"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    آدرس ایمیل
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                    نام کاربری (ایمیل)
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="gate-signin-email"
                       type="email"
                       dir="ltr"
-                      autoComplete="email"
+                      autoComplete="username email"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
+                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="gate-signin-password"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
                     رمز عبور
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="gate-signin-password"
                       type={showPassword ? 'text' : 'password'}
                       dir="ltr"
                       autoComplete="current-password"
@@ -528,68 +380,88 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••"
-                      className="w-full pr-10 pl-10 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
+                      className="w-full pr-10 pl-11 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword((v) => !v)}
+                      onClick={() => setShowPassword((s) => !s)}
                       aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 p-1"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
+                {nativeBiometricReady && (
+                  <label className="flex items-center gap-2 text-xs text-stone-600 dark:text-stone-300 cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rememberForBiometric}
+                      onChange={(e) => setRememberForBiometric(e.target.checked)}
+                      className="w-4 h-4 rounded accent-emerald-700"
+                    />
+                    <span>فعال‌سازی ورود سریع با اثر انگشت برای دفعات بعد</span>
+                  </label>
+                )}
+
                 <button
                   type="submit"
-                  disabled={loading || magicLoading}
-                  className="w-full py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm font-extrabold shadow-md shadow-emerald-950/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                  disabled={loading || biometricLoading}
+                  className="w-full py-3.5 rounded-2xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm font-extrabold shadow-lg shadow-emerald-900/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <ShieldCheck className="w-4 h-4 text-gold-300" />
+                    <LogIn className="w-4 h-4" />
                   )}
-                  <span>ورود امن به شجره‌نگار</span>
+                  <span>ورود به برنامه</span>
                 </button>
 
-                <div className="relative flex items-center py-1">
-                  <div className="flex-1 border-t border-ivory-300 dark:border-stone-800" />
-                  <span className="px-3 text-[11px] font-semibold text-stone-400">یا</span>
-                  <div className="flex-1 border-t border-ivory-300 dark:border-stone-800" />
+                {hasSavedBioLogin && nativeBiometricReady && (
+                  <button
+                    type="button"
+                    onClick={() => void handleBiometricSignIn()}
+                    disabled={loading || biometricLoading}
+                    className="w-full py-3 rounded-2xl border-2 border-emerald-700/40 dark:border-emerald-500/40 bg-emerald-50/80 dark:bg-emerald-950/50 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/80 text-emerald-900 dark:text-emerald-200 text-sm font-extrabold flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                  >
+                    {biometricLoading ? (
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                    ) : (
+                      <Fingerprint className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
+                    )}
+                    <span>ورود با اثر انگشت</span>
+                  </button>
+                )}
+
+                <div className="pt-2 border-t border-ivory-200 dark:border-stone-800 flex items-center justify-between text-xs">
+                  <button
+                    type="button"
+                    onClick={() => switchTab('signup')}
+                    className="font-bold text-emerald-800 dark:text-emerald-400 hover:underline"
+                  >
+                    ساخت حساب جدید
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('reset')}
+                    className="font-semibold text-stone-500 dark:text-stone-400 hover:text-stone-700 dark:hover:text-stone-200"
+                  >
+                    فراموشی رمز عبور
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={handleMagicLink}
-                  disabled={loading || magicLoading}
-                  className="w-full py-2.5 rounded-2xl border border-gold-500/40 bg-gold-500/10 hover:bg-gold-500/20 text-emerald-950 dark:text-gold-300 text-xs font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
-                >
-                  {magicLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4 text-gold-600 dark:text-gold-400" />
-                  )}
-                  <span>ارسال لینک ورود به ایمیل (Magic Link)</span>
-                </button>
               </form>
             )}
 
-            {/* SIGN UP TAB */}
             {tab === 'signup' && (
               <form onSubmit={handleSignUp} className="space-y-3.5">
                 <div>
-                  <label
-                    htmlFor="gate-signup-email"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    آدرس ایمیل
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                    ایمیل
                   </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="gate-signup-email"
                       type="email"
                       dir="ltr"
                       autoComplete="email"
@@ -597,93 +469,65 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
+                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="gate-signup-password"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    رمز عبور جدید
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
+                    رمز عبور (حداقل ۸ کاراکتر، حروف و عدد)
                   </label>
                   <div className="relative">
                     <Lock className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="gate-signup-password"
                       type={showPassword ? 'text' : 'password'}
                       dir="ltr"
                       autoComplete="new-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="حداقل ۸ کاراکتر (حروف و عدد)"
-                      className="w-full pr-10 pl-10 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
+                      placeholder="••••••••"
+                      className="w-full pr-10 pl-11 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? 'مخفی کردن رمز' : 'نمایش رمز'}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200 p-1"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-600"
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-
-                  {/* Live Persian Password Strength Meter */}
                   {password.length > 0 && (
-                    <div className="mt-2 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-stone-500 dark:text-stone-400">قدرت رمز عبور:</span>
-                        <span
-                          className={`font-bold ${
-                            strength.score <= 1
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : strength.score === 2
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-emerald-700 dark:text-emerald-400'
-                          }`}
-                        >
-                          {strength.label}
-                        </span>
+                    <div className="mt-2 space-y-1">
+                      <div className="h-1.5 w-full rounded-full bg-ivory-200 dark:bg-stone-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${strengthColor}`}
+                          style={{ width: `${Math.max(15, (strength.score / 4) * 100)}%` }}
+                        />
                       </div>
-                      <div className="grid grid-cols-4 gap-1 h-1.5">
-                        {[1, 2, 3, 4].map((step) => (
-                          <div
-                            key={step}
-                            className={`rounded-full transition-colors ${
-                              strength.score >= step
-                                ? strengthColor
-                                : 'bg-ivory-200 dark:bg-stone-800'
-                            }`}
-                          />
-                        ))}
-                      </div>
+                      <p className="text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                        قدرت رمز عبور: {strength.label}
+                      </p>
                     </div>
                   )}
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="gate-signup-confirm"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
+                  <label className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5">
                     تکرار رمز عبور
                   </label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <KeyRound className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
-                      id="gate-signup-confirm"
                       type={showPassword ? 'text' : 'password'}
                       dir="ltr"
                       autoComplete="new-password"
                       required
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="تکرار رمز عبور"
-                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
+                      placeholder="••••••••"
+                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
                     />
                   </div>
                 </div>
@@ -691,75 +535,56 @@ export const AuthGateScreen: React.FC<AuthGateScreenProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm font-extrabold shadow-md shadow-emerald-950/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                  className="w-full py-3.5 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <UserPlus className="w-4 h-4 text-gold-300" />
+                    <UserPlus className="w-4 h-4" />
                   )}
-                  <span>ساخت حساب امن</span>
+                  <span>ساخت حساب و ورود</span>
                 </button>
               </form>
             )}
 
-            {/* RESET PASSWORD TAB */}
             {tab === 'reset' && (
               <form onSubmit={handleResetPassword} className="space-y-3.5">
                 <p className="text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                  آدرس ایمیل حساب خود را وارد کنید تا لینک امن تنظیم رمز عبور جدید برای شما ارسال شود.
+                  ایمیل حساب کاربری خود را وارد کنید تا لینک تغییر رمز عبور برایتان ارسال شود.
                 </p>
-
-                <div>
-                  <label
-                    htmlFor="gate-reset-email"
-                    className="block text-xs font-bold text-stone-700 dark:text-stone-300 mb-1.5"
-                  >
-                    آدرس ایمیل
-                  </label>
-                  <div className="relative">
-                    <Mail className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      id="gate-reset-email"
-                      type="email"
-                      dir="ltr"
-                      autoComplete="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@example.com"
-                      className="w-full pr-10 pl-3.5 py-3 rounded-2xl text-sm bg-white dark:bg-stone-950 border border-ivory-300 dark:border-stone-700 text-stone-900 dark:text-ivory-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40 focus:border-emerald-700"
-                    />
-                  </div>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-stone-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="email"
+                    dir="ltr"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full pr-10 pl-3.5 py-3 rounded-2xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-sm text-left focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                  />
                 </div>
-
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 rounded-2xl bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white text-sm font-extrabold shadow-md shadow-emerald-950/20 flex items-center justify-center gap-2 transition-all disabled:opacity-60"
+                  className="w-full py-3.5 rounded-2xl bg-emerald-800 hover:bg-emerald-900 text-white text-sm font-extrabold shadow-lg flex items-center justify-center gap-2 transition-all disabled:opacity-60"
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
-                    <KeyRound className="w-4 h-4 text-gold-300" />
+                    <KeyRound className="w-4 h-4" />
                   )}
-                  <span>ارسال لینک بازیابی رمز عبور</span>
+                  <span>ارسال لینک بازیابی رمز</span>
                 </button>
               </form>
             )}
           </div>
-
-          {/* Security Footer */}
-          <div className="px-5 py-3 bg-ivory-100/80 dark:bg-stone-950/70 border-t border-ivory-200 dark:border-stone-800 flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
-            <span className="flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-              <span>حریم خصوصی کامل؛ بدون ورود هیچ داده‌ای بارگذاری نمی‌شود</span>
-            </span>
-            <span className="font-bold text-gold-700 dark:text-gold-400 shrink-0 mr-2">
-              v{toPersianDigits(APP_VERSION)}
-            </span>
-          </div>
         </div>
+
+        <p className="text-center text-[11px] text-ivory-200/50 mt-4">
+          نسخه {toPersianDigits(APP_VERSION)}
+        </p>
       </div>
     </div>
   );

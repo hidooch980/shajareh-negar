@@ -91,7 +91,7 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
     <div className="no-print fixed inset-0 z-50 bg-stone-950/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
       <div className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl bg-white dark:bg-stone-900 border border-ivory-300 dark:border-stone-800 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-ivory-200 dark:border-stone-800 bg-ivory-50/70 dark:bg-stone-950/60">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-5 py-4 border-b border-ivory-200 dark:border-stone-800 bg-ivory-50/70 dark:bg-stone-950/60">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-emerald-800/10 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 flex items-center justify-center shrink-0">
               <History className="w-5 h-5" />
@@ -129,7 +129,7 @@ export const ActivityLogModal: React.FC<ActivityLogModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-5 space-y-3">
           {!isSignedIn ? (
             <div className="rounded-2xl border border-ivory-300 dark:border-stone-800 bg-ivory-50 dark:bg-stone-950 p-6 text-center space-y-3">
               <Cloud className="w-10 h-10 mx-auto text-emerald-700 dark:text-emerald-400" />

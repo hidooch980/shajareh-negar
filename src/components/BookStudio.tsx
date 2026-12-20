@@ -16,6 +16,7 @@ import { compileBook } from '../utils/bookEngine';
 import { computeTreeLayout } from '../utils/layoutEngine';
 import { downloadSvgFile, downloadTreePng, generateTreeSvgString } from '../utils/svgExport';
 import { downloadProjectEpub } from '../utils/epubExport';
+import { isNativeAndroidPlatform } from '../utils/nativeAndroid';
 import { toPersianDigits } from '../utils/persian';
 import { BookPages } from './BookPages';
 
@@ -109,6 +110,13 @@ export const BookStudio: React.FC<BookStudioProps> = ({
   };
 
   const handlePrintPdf = () => {
+    if (isNativeAndroidPlatform()) {
+      setEpubNotice({
+        type: 'ok',
+        text: 'چاپ مستقیم PDF در اپلیکیشن اندروید توسط سیستم‌عامل محدود است. می‌توانید همینجا خروجی کتاب الکترونیکی (EPUB) بگیرید یا نسخه وب را در مرورگر کروم باز کرده و با کیفیت A4/A5 ذخیره PDF کنید.',
+      });
+      return;
+    }
     window.print();
   };
 
@@ -134,7 +142,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
 
   const handleDownloadSvg = () => {
     const svg = generateTreeSvgString(layout, settings.title || 'شجره‌نامه');
-    downloadSvgFile(svg, `shajareh-${settings.familyName || 'tree'}.svg`);
+    void downloadSvgFile(svg, `shajareh-${settings.familyName || 'tree'}.svg`);
   };
 
   const handleDownloadPng = async () => {
@@ -161,7 +169,7 @@ export const BookStudio: React.FC<BookStudioProps> = ({
       : compiled.pages;
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10">
       {/* Dynamic @page rule matching selected paper size */}
       <style>{`@media print { @page { size: ${sizeMeta.mm}; margin: 0; } }`}</style>
 

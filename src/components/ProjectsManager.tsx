@@ -24,6 +24,7 @@ import { PinSettingsCard } from './PinSettingsCard';
 import { decryptProjectBackup, encryptProjectBackup } from '../utils/encryptedBackup';
 import { parseProjectJson, serializeProjectJson } from '../utils/storage';
 import { toPersianDigits } from '../utils/persian';
+import { saveBlobFile } from '../utils/fileDownload';
 import { CloudSyncStatus } from '../utils/cloudSync';
 
 interface ProjectsManagerProps {
@@ -92,19 +93,21 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
     setStatusMessage({ type: 'ok', text: `پروژه «${trimmed}» ساخته و فعال شد.` });
   };
 
-  const handleExportJson = () => {
+  const handleExportJson = async () => {
     if (!activeProject) return;
     const json = serializeProjectJson(activeProject);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `shajareh-negar-${activeProject.id}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setStatusMessage({ type: 'ok', text: 'فایل پشتیبان JSON با موفقیت دانلود شد.' });
+    const res = await saveBlobFile(blob, `shajareh-negar-${activeProject.id}.json`, {
+      title: `پشتیبان ${activeProject.name}`,
+    });
+    if (res.method === 'cancelled') return;
+    setStatusMessage({
+      type: 'ok',
+      text:
+        res.method === 'share'
+          ? 'فایل پشتیبان JSON آماده اشتراک‌گذاری و ذخیره شد.'
+          : 'فایل پشتیبان JSON با موفقیت دانلود شد.',
+    });
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -145,19 +148,18 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
     try {
       const encryptedJson = await encryptProjectBackup(activeProject, encExportPass);
       const blob = new Blob([encryptedJson], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `shajareh-negar-${activeProject.id}.shajareh.enc`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      const res = await saveBlobFile(blob, `shajareh-negar-${activeProject.id}.shajareh.enc`, {
+        title: `پشتیبان رمزنگاری‌شده ${activeProject.name}`,
+      });
+      if (res.method === 'cancelled') return;
       setEncExportPass('');
       setEncExportConfirm('');
       setStatusMessage({
         type: 'ok',
-        text: 'فایل پشتیبان رمزنگاری‌شده AES-256 (.shajareh.enc) با موفقیت ساخته و دانلود شد.',
+        text:
+          res.method === 'share'
+            ? 'فایل پشتیبان رمزنگاری‌شده AES-256 (.shajareh.enc) آماده ذخیره و اشتراک‌گذاری شد.'
+            : 'فایل پشتیبان رمزنگاری‌شده AES-256 (.shajareh.enc) با موفقیت ساخته و دانلود شد.',
       });
     } catch (err) {
       setStatusMessage({
@@ -216,7 +218,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-24 md:pb-10 space-y-6">
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-6 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10 space-y-6">
       <div>
         <h2 className="text-xl sm:text-2xl font-extrabold text-emerald-950 dark:text-ivory-100">
           پروژه‌ها، امنیت و پشتیبان‌گیری
@@ -611,7 +613,7 @@ export const ProjectsManager: React.FC<ProjectsManagerProps> = ({
       </div>
 
       {/* Quick PIN & Idle Auto-Lock Settings */}
-      <PinSettingsCard userId={userId} onPinConfigChange={onPinConfigChange} />
+      <PinSettingsCard userId={userId} userEmail={userEmail} onPinConfigChange={onPinConfigChange} />
 
       <AppUpdateCard />
     </div>

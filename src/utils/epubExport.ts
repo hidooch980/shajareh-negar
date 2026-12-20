@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { saveBlobFile } from './fileDownload';
 import { BookSettings, GalleryItem, Person } from '../types/family';
 import { compileBook } from './bookEngine';
 import { computeGenerations, getChildrenOf, getFamilyStats, getParentsOf, getSpousesOf } from './treeOps';
@@ -536,13 +537,6 @@ export async function downloadProjectEpub(
     .replace(/[\\/:*?"<>|\s]+/g, '-')
     .slice(0, 60);
   const filename = `${safeName || 'shajareh-negar'}.epub`;
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  await saveBlobFile(blob, filename, { title: settings.title || 'کتاب شجره‌نامه' });
   return filename;
 }

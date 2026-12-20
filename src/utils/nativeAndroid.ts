@@ -51,6 +51,10 @@ export async function hideNativeSplashScreen(): Promise<void> {
 }
 
 export interface AndroidBackHandlerOptions {
+  /** When true (e.g. PIN lock screen is active), never close underlying modals or switch tabs. */
+  isLocked?: () => boolean;
+  /** Optional custom handler (e.g. return from Auth login form to Landing page). Returns true if handled. */
+  handleCustomBack?: () => boolean;
   hasOpenModal: () => boolean;
   closeTopModal: () => void;
   getActiveTab: () => AppTab;
@@ -60,9 +64,11 @@ export interface AndroidBackHandlerOptions {
 
 /**
  * Registers Android hardware back-button navigation:
- * 1. Closes any open modal first.
- * 2. Returns to the main Tree tab if currently on another tab.
- * 3. Exits the app only on a double-press within 2 seconds, showing a Persian toast on first press.
+ * 0. If locked by PIN screen, never bypass or touch background modals/tabs; only allow double-press exit.
+ * 1. Runs optional custom back handler (e.g. Auth form -> Landing intro).
+ * 2. Closes any open modal first.
+ * 3. Returns to the main Tree tab if currently on another tab.
+ * 4. Exits the app only on a double-press within 2 seconds, showing a Persian toast on first press.
  */
 export function registerAndroidBackHandler(
   options: AndroidBackHandlerOptions
@@ -76,6 +82,25 @@ export function registerAndroidBackHandler(
   let cleanupHandle: { remove: () => Promise<void> } | null = null;
 
   CapacitorApp.addListener('backButton', () => {
+    const triggerDoubleBackExit = () => {
+      const now = Date.now();
+      if (now - lastBackPressMs < 2000) {
+        CapacitorApp.exitApp().catch(() => {});
+        return;
+      }
+      lastBackPressMs = now;
+      options.onShowExitToast('برای خروج مجدداً دکمه بازگشت را بزنید');
+    };
+
+    if (options.isLocked?.()) {
+      triggerDoubleBackExit();
+      return;
+    }
+
+    if (options.handleCustomBack?.()) {
+      return;
+    }
+
     if (options.hasOpenModal()) {
       options.closeTopModal();
       return;
@@ -86,14 +111,7 @@ export function registerAndroidBackHandler(
       return;
     }
 
-    const now = Date.now();
-    if (now - lastBackPressMs < 2000) {
-      CapacitorApp.exitApp().catch(() => {});
-      return;
-    }
-
-    lastBackPressMs = now;
-    options.onShowExitToast('برای خروج مجدداً دکمه بازگشت را بزنید');
+    triggerDoubleBackExit();
   })
     .then((handle) => {
       if (removed) {

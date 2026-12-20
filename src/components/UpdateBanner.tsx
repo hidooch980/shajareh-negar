@@ -33,11 +33,15 @@ export const UpdateBanner: React.FC = () => {
   useEffect(() => {
     let active = true;
 
-    checkForAppUpdate({ force: false }).then((info) => {
-      if (!active || !info || !info.hasUpdate) return;
-      if (isUpdateTagDismissed(info.tagName)) return;
-      setReleaseUpdate(info);
-    });
+    checkForAppUpdate({ force: false })
+      .then((info) => {
+        if (!active || !info || !info.hasUpdate) return;
+        if (isUpdateTagDismissed(info.tagName)) return;
+        setReleaseUpdate(info);
+      })
+      .catch(() => {
+        // Ignore network/update check errors gracefully
+      });
 
     const onSwReady = () => {
       if (active) setPwaUpdateReady(true);
