@@ -62,6 +62,8 @@ import {
 import { Header } from './components/Header';
 import { TreeCanvas } from './components/TreeCanvas';
 import { MembersDirectory } from './components/MembersDirectory';
+import { InsightsView } from './components/InsightsView';
+import { analyzeTreeConsistency } from './utils/consistencyChecker';
 import { MemoriesView } from './components/MemoriesView';
 import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
@@ -1254,6 +1256,8 @@ export const App: React.FC = () => {
     );
   }
 
+  const consistencyIssueCount = activeProject.people.length > 0 ? analyzeTreeConsistency(activeProject.people).counts.total : 0;
+
   const activeBranchRootPerson = activeProject.branchRootId
     ? activeProject.people.find((p) => p.id === activeProject.branchRootId)
     : null;
@@ -1282,6 +1286,7 @@ export const App: React.FC = () => {
         isOnline={isOnline}
         isOfflineMode={isOfflineLocalUser(user)}
         pendingSyncCount={pendingSyncCount}
+        issueCount={consistencyIssueCount}
       />
 
       {storageWarning && (
@@ -1409,6 +1414,20 @@ export const App: React.FC = () => {
             onDeletePerson={isProjectAdmin(user?.email, activeProject.accessRole) ? handleDeletePerson : undefined}
             projectTitle={activeProject.name}
             permissions={activePermissions}
+          />
+        )}
+
+        {activeTab === 'insights' && (
+          <InsightsView
+            people={activeProject.people}
+            onEditPerson={(person) => setModalState({ open: true, kind: 'edit', person })}
+            onJumpToTree={(personId) => {
+              setActiveTab('tree');
+              setFocusRequest({ personId, nonce: Date.now() });
+            }}
+            canEditPerson={(personId) =>
+              activePermissions.canOpenPersonEditor(activeProject.people, personId)
+            }
           />
         )}
 

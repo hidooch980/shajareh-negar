@@ -158,4 +158,4 @@ export interface TreeLayout {
   maxGeneration: number;
 }
 
-export type AppTab = 'tree' | 'directory' | 'memories' | 'book' | 'projects';
+export type AppTab = 'tree' | 'directory' | 'insights' | 'memories' | 'book' | 'projects';

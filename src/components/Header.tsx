@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  BarChart3,
   BookOpen,
   Clock,
   Cloud,
@@ -39,11 +40,13 @@ interface HeaderProps {
   isOnline?: boolean;
   isOfflineMode?: boolean;
   pendingSyncCount?: number;
+  issueCount?: number;
 }
 
 const TABS: { id: AppTab; label: string; shortLabel: string; icon: React.FC<{ className?: string }> }[] = [
   { id: 'tree', label: 'نمودار شجره‌نامه', shortLabel: 'شجره‌نامه', icon: GitFork },
   { id: 'directory', label: 'فهرست اعضا', shortLabel: 'اعضا', icon: Users },
+  { id: 'insights', label: 'آمار و سلامت', shortLabel: 'آمار', icon: BarChart3 },
   { id: 'memories', label: 'خاطرات و خط زمانی', shortLabel: 'خاطرات', icon: Clock },
   { id: 'book', label: 'استودیو کتاب و PDF', shortLabel: 'کتاب', icon: BookOpen },
   { id: 'projects', label: 'پروژه‌ها و پشتیبان', shortLabel: 'پروژه‌ها', icon: FolderKanban },
@@ -67,6 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
   isOnline = true,
   isOfflineMode = false,
   pendingSyncCount = 0,
+  issueCount = 0,
 }) => {
   return (
     <>
@@ -82,7 +86,7 @@ export const Header: React.FC<HeaderProps> = ({
                   شجره‌نگار
                 </h1>
                 <span className="hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-full bg-gold-500/15 text-gold-700 dark:text-gold-400 border border-gold-500/30">
-                  نسخه ۸.۹
+                  نسخه ۹.۰
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 dark:text-stone-400 truncate max-w-[125px] sm:max-w-[220px]">
@@ -107,6 +111,11 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <Icon className="w-4 h-4" />
                   <span>{tab.label}</span>
+                  {tab.id === 'insights' && issueCount > 0 && (
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${isActive ? 'bg-white/20 text-white' : 'bg-amber-500 text-white'}`}>
+                      {toPersianDigits(issueCount)}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -209,9 +218,9 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       </header>
 
-      {/* Android/Mobile thumb-friendly 5-item bottom bar */}
-      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md border-t border-ivory-300 dark:border-stone-800 px-1.5 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
-        <div className="grid grid-cols-5 gap-0.5">
+      {/* Android/Mobile thumb-friendly 6-item bottom bar */}
+      <nav className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 bg-ivory-50/95 dark:bg-stone-950/95 backdrop-blur-md border-t border-ivory-300 dark:border-stone-800 px-1 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <div className="grid grid-cols-6 gap-0.5">
           {TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -219,7 +228,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={tab.id}
                 onClick={() => onTabChange(tab.id)}
-                className={`min-h-[52px] flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-bold transition-all active:scale-95 ${
+                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl text-[10px] font-bold transition-all active:scale-95 ${
                   isActive
                     ? 'text-emerald-900 dark:text-emerald-300 bg-emerald-800/12 dark:bg-emerald-400/15'
                     : 'text-stone-500 dark:text-stone-400'
@@ -227,6 +236,9 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <Icon className={`w-4 h-4 ${isActive ? 'stroke-[2.4]' : ''}`} />
                 <span className="truncate max-w-full">{tab.shortLabel}</span>
+                {tab.id === 'insights' && issueCount > 0 && (
+                  <span className="absolute top-1 left-1.5 w-2 h-2 rounded-full bg-amber-500" />
+                )}
               </button>
             );
           })}
