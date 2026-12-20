@@ -1,3 +1,4 @@
+import { formatSpouseSummary } from '../utils/marriages';
 import React from 'react';
 import { BookSettings, Person, TreeLayout } from '../types/family';
 import { BookPage, getDuplexGutterSide } from '../utils/bookEngine';
@@ -801,8 +802,10 @@ export const BookPages: React.FC<BookPagesProps> = ({
                             )}
                             {spouses.length > 0 && (
                               <span>
-                                <strong className="text-stone-900">همسر:</strong>{' '}
-                                {spouses.map((x) => x.fullName).join('، ')}
+                                <strong className="text-stone-900">
+                                  {spouses.length > 1 ? 'همسران:' : 'همسر:'}
+                                </strong>{' '}
+                                {spouses.map((x) => formatSpouseSummary(m, x)).join('، ')}
                               </span>
                             )}
                             {children.length > 0 && (

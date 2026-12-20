@@ -1,4 +1,5 @@
 import { Gender, Person } from '../types/family';
+import { sanitizeMarriages } from './marriages';
 
 export function createPersonId(): string {
   return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
@@ -26,6 +27,7 @@ export function createBlankPerson(partial: Partial<Person> & { fullName: string;
         : undefined,
     parentIds: partial.parentIds ? [...new Set(partial.parentIds)] : [],
     spouseIds: partial.spouseIds ? [...new Set(partial.spouseIds)] : [],
+    marriages: sanitizeMarriages(partial.marriages, partial.spouseIds ?? []),
   };
 }
 
@@ -137,11 +139,15 @@ export function addParent(
 export function deletePerson(people: Person[], personId: string): Person[] {
   return people
     .filter((p) => p.id !== personId)
-    .map((p) => ({
-      ...p,
-      parentIds: p.parentIds.filter((id) => id !== personId),
-      spouseIds: p.spouseIds.filter((id) => id !== personId),
-    }));
+    .map((p) => {
+      const nextSpouseIds = p.spouseIds.filter((id) => id !== personId);
+      return {
+        ...p,
+        parentIds: p.parentIds.filter((id) => id !== personId),
+        spouseIds: nextSpouseIds,
+        marriages: sanitizeMarriages(p.marriages, nextSpouseIds),
+      };
+    });
 }
 
 export function getChildrenOf(people: Person[], personId: string): Person[] {
@@ -405,7 +411,8 @@ export function updatePersonWithRelations(
       return { ...p, spouseIds: [...p.spouseIds, personId] };
     }
     if (!shouldBeLinked && currentlyLinked) {
-      return { ...p, spouseIds: p.spouseIds.filter((sid) => sid !== personId) };
+      const nextS = p.spouseIds.filter((sid) => sid !== personId);
+      return { ...p, spouseIds: nextS, marriages: sanitizeMarriages(p.marriages, nextS) };
     }
     return p;
   });

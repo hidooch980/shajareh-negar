@@ -6,6 +6,7 @@ import {
   TreeLayout,
 } from '../types/family';
 import { computeGenerations } from './treeOps';
+import { getEffectiveMarriageStatus } from './marriages';
 
 export const CARD_WIDTH = 196;
 export const CARD_HEIGHT = 104;
@@ -148,10 +149,10 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
         }
       }
 
-      // If anchor has 2 spouses in the same row, place anchor in the center so both spouse links are adjacent
+      // Place anchor cleanly among its spouses (for 2+ spouses, anchor sits between 1st and 2nd spouse)
       let members: Person[];
-      if (spousesInRow.length === 2) {
-        members = [spousesInRow[0], anchor, spousesInRow[1]];
+      if (spousesInRow.length >= 2) {
+        members = [spousesInRow[0], anchor, ...spousesInRow.slice(1)];
       } else {
         members = [anchor, ...spousesInRow];
       }
@@ -215,9 +216,28 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
     }
   }
 
-  // Sort siblings deterministically (by earliest birth year in unit, then id)
-  const sortUnits = (list: FamilyUnit[]) => {
-    list.sort((a, b) => {
+  // Sort siblings: when parent unit has multiple spouses, group children under their specific couple first!
+  const getParentAnchorSlot = (parentUnit: FamilyUnit, childUnit: FamilyUnit): number => {
+    if (parentUnit.members.length <= 2) return 0;
+    const indexById = new Map(parentUnit.members.map((m, i) => [m.id, i]));
+    const matchedIndices: number[] = [];
+    for (const cm of childUnit.members) {
+      for (const pid of cm.parentIds) {
+        const idx = indexById.get(pid);
+        if (idx !== undefined) matchedIndices.push(idx);
+      }
+    }
+    if (matchedIndices.length === 0) return parentUnit.members.length / 2;
+    return matchedIndices.reduce((s, v) => s + v, 0) / matchedIndices.length;
+  };
+
+  const sortUnitsForParent = (parentUnit: FamilyUnit) => {
+    parentUnit.children.sort((a, b) => {
+      if (parentUnit.members.length > 2) {
+        const slotA = getParentAnchorSlot(parentUnit, a);
+        const slotB = getParentAnchorSlot(parentUnit, b);
+        if (Math.abs(slotA - slotB) > 0.01) return slotA - slotB;
+      }
       const aBirth = Math.min(...a.members.map(extractBirthSortKey));
       const bBirth = Math.min(...b.members.map(extractBirthSortKey));
       if (aBirth !== bBirth) return aBirth - bBirth;
@@ -227,7 +247,7 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
 
   for (const u of units) {
     if (u.children.length > 1) {
-      sortUnits(u.children);
+      sortUnitsForParent(u);
     }
   }
 
@@ -349,9 +369,10 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
     maxX += shiftX;
   }
 
-  // 7. Build spouse links
+  // 7. Build spouse links (with marriage status and non-overlapping arc for 3+ spouses)
   const spouseLinks: SpouseLink[] = [];
   const seenSpouses = new Set<string>();
+  let nonAdjacentArcCount = 0;
   for (const n of allNodes) {
     for (const sid of n.person.spouseIds) {
       const other = nodeMap[sid];
@@ -362,15 +383,49 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
 
       const left = n.x <= other.x ? n : other;
       const right = n.x <= other.x ? other : n;
-      spouseLinks.push({
-        id: `spouse_${key}`,
-        personAId: left.person.id,
-        personBId: right.person.id,
-        x1: roundCoord(left.x + left.width),
-        y1: roundCoord(left.y + left.height / 2),
-        x2: roundCoord(right.x),
-        y2: roundCoord(right.y + right.height / 2),
-      });
+      const status = getEffectiveMarriageStatus(left.person, right.person);
+      const sameRow = Math.abs(left.y - right.y) < 10;
+      const gap = right.x - (left.x + left.width);
+
+      if (sameRow && gap > SPOUSE_GAP + 12) {
+        // Non-adjacent spouse in a 3+ spouse union: route a crisp arc above the intermediate card(s)
+        nonAdjacentArcCount += 1;
+        const x1 = roundCoord(left.x + left.width / 2);
+        const y1 = roundCoord(left.y);
+        const x2 = roundCoord(right.x + right.width / 2);
+        const y2 = roundCoord(right.y);
+        const arcLift = 16 + ((nonAdjacentArcCount - 1) % 3) * 10;
+        const topY = roundCoord(Math.max(12, Math.min(y1, y2) - arcLift));
+        const r = 10;
+        const path =
+          `M ${x1} ${y1} L ${x1} ${roundCoord(topY + r)} ` +
+          `Q ${x1} ${topY} ${roundCoord(x1 + r)} ${topY} ` +
+          `L ${roundCoord(x2 - r)} ${topY} ` +
+          `Q ${x2} ${topY} ${x2} ${roundCoord(topY + r)} ` +
+          `L ${x2} ${y2}`;
+        spouseLinks.push({
+          id: `spouse_${key}`,
+          personAId: left.person.id,
+          personBId: right.person.id,
+          x1,
+          y1: topY,
+          x2,
+          y2: topY,
+          status,
+          path,
+        });
+      } else {
+        spouseLinks.push({
+          id: `spouse_${key}`,
+          personAId: left.person.id,
+          personBId: right.person.id,
+          x1: roundCoord(left.x + left.width),
+          y1: roundCoord(left.y + left.height / 2),
+          x2: roundCoord(right.x),
+          y2: roundCoord(right.y + right.height / 2),
+          status,
+        });
+      }
     }
   }
 
@@ -398,8 +453,21 @@ export function computeTreeLayout(people: Person[]): TreeLayout {
           startX = (left.x + left.width + right.x) / 2;
           startY = left.y + left.height / 2;
         } else {
-          startX = (p1.x + p1.width / 2 + p2.x + p2.width / 2) / 2;
-          startY = Math.max(p1.y + p1.height, p2.y + p2.height);
+          // Non-adjacent couple (e.g., 3rd+ spouse in a multi-spouse unit):
+          // branch directly from the specific non-anchor spouse so each wife/husband's children stay grouped cleanly
+          const specificSpouse =
+            p1.person.spouseIds.length < p2.person.spouseIds.length
+              ? p1
+              : p2.person.spouseIds.length < p1.person.spouseIds.length
+                ? p2
+                : null;
+          if (specificSpouse) {
+            startX = specificSpouse.x + specificSpouse.width / 2;
+            startY = specificSpouse.y + specificSpouse.height;
+          } else {
+            startX = (p1.x + p1.width / 2 + p2.x + p2.width / 2) / 2;
+            startY = Math.max(p1.y + p1.height, p2.y + p2.height);
+          }
         }
       } else {
         startX = (p1.x + p1.width / 2 + p2.x + p2.width / 2) / 2;

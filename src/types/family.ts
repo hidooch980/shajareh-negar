@@ -29,6 +29,15 @@ export interface VoiceMemory {
   recordedBy?: string;
 }
 
+export type MarriageStatus = 'married' | 'widowed' | 'divorced';
+
+export interface MarriageRecord {
+  spouseId: string;
+  status: MarriageStatus;
+  marriageDate?: string;
+  endDate?: string;
+}
+
 export interface Person {
   id: string;
   fullName: string;
@@ -49,6 +58,7 @@ export interface Person {
   voiceMemories?: VoiceMemory[];
   parentIds: string[];
   spouseIds: string[];
+  marriages?: MarriageRecord[];
 }
 
 export interface GalleryItem {
@@ -139,6 +149,8 @@ export interface SpouseLink {
   y1: number;
   x2: number;
   y2: number;
+  status?: MarriageStatus;
+  path?: string;
 }
 
 export interface ParentChildEdge {

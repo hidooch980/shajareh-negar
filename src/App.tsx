@@ -69,6 +69,7 @@ import { BookStudio } from './components/BookStudio';
 import { ProjectsManager } from './components/ProjectsManager';
 import { PersonFormValues, PersonModal } from './components/PersonModal';
 import { appendWizardChildren, appendWizardSpouses } from './utils/surnameInherit';
+import { syncMarriagesBidirectional } from './utils/marriages';
 import { KinshipModal } from './components/KinshipModal';
 import { QuickBatchAddModal } from './components/QuickBatchAddModal';
 import { batchAddChildren, BatchChildRow } from './utils/batchAdd';
@@ -806,30 +807,39 @@ export const App: React.FC = () => {
       const prevVoiceCount = modalState.person.voiceMemories?.length ?? 0;
       const nextVoiceCount = values.voiceMemories.length;
       mutateActiveProject(
-        (proj) => ({
-          ...proj,
-          people: appendWizardChildren(
-            appendWizardSpouses(
-              syncChildrenLinks(
-                updatePersonWithRelations(
-                  proj.people,
-                  modalState.person.id,
-                  cleanFields,
-                  values.fatherId || null,
-                  values.motherId || null,
-                  values.spouseIds
-                ),
-                modalState.person.id,
-                values.gender,
-                values.childIds
-              ),
-              modalState.person.id,
-              values.newSpouses
-            ).people,
+        (proj) => {
+          const updated = updatePersonWithRelations(
+            proj.people,
             modalState.person.id,
-            values.newChildren
-          ).people,
-        }),
+            cleanFields,
+            values.fatherId || null,
+            values.motherId || null,
+            values.spouseIds
+          );
+          const withMarriages = syncMarriagesBidirectional(
+            updated,
+            modalState.person.id,
+            values.marriages
+          );
+          const withChildrenLinks = syncChildrenLinks(
+            withMarriages,
+            modalState.person.id,
+            values.gender,
+            values.childIds
+          );
+          const spouseRes = appendWizardSpouses(
+            withChildrenLinks,
+            modalState.person.id,
+            values.newSpouses
+          );
+          const childRes = appendWizardChildren(
+            spouseRes.people,
+            modalState.person.id,
+            values.newChildren,
+            spouseRes.draftKeyToId
+          );
+          return { ...proj, people: childRes.people };
+        },
         {
           actionType: nextVoiceCount > prevVoiceCount ? 'voice_added' : 'member_updated',
           detail: values.fullName,
@@ -877,18 +887,29 @@ export const App: React.FC = () => {
           const ensuredChildIds = values.childIds.includes(modalState.targetId)
             ? values.childIds
             : [modalState.targetId, ...values.childIds];
-          return {
-            ...proj,
-            people: appendWizardChildren(
-              appendWizardSpouses(
-                syncChildrenLinks(withExtra, res.newPerson.id, values.gender, ensuredChildIds),
-                res.newPerson.id,
-                values.newSpouses
-              ).people,
-              res.newPerson.id,
-              values.newChildren
-            ).people,
-          };
+          const withMarriages = syncMarriagesBidirectional(
+            withExtra,
+            res.newPerson.id,
+            values.marriages
+          );
+          const withChildrenLinks = syncChildrenLinks(
+            withMarriages,
+            res.newPerson.id,
+            values.gender,
+            ensuredChildIds
+          );
+          const spouseRes = appendWizardSpouses(
+            withChildrenLinks,
+            res.newPerson.id,
+            values.newSpouses
+          );
+          const childRes = appendWizardChildren(
+            spouseRes.people,
+            res.newPerson.id,
+            values.newChildren,
+            spouseRes.draftKeyToId
+          );
+          return { ...proj, people: childRes.people };
         },
         { actionType: 'member_added', detail: values.fullName }
       );
@@ -920,18 +941,29 @@ export const App: React.FC = () => {
             values.spouseIds
           );
           createdId = res.newPerson.id;
-          return {
-            ...proj,
-            people: appendWizardChildren(
-              appendWizardSpouses(
-                syncChildrenLinks(res.people, res.newPerson.id, values.gender, values.childIds),
-                res.newPerson.id,
-                values.newSpouses
-              ).people,
-              res.newPerson.id,
-              values.newChildren
-            ).people,
-          };
+          const withMarriages = syncMarriagesBidirectional(
+            res.people,
+            res.newPerson.id,
+            values.marriages
+          );
+          const withChildrenLinks = syncChildrenLinks(
+            withMarriages,
+            res.newPerson.id,
+            values.gender,
+            values.childIds
+          );
+          const spouseRes = appendWizardSpouses(
+            withChildrenLinks,
+            res.newPerson.id,
+            values.newSpouses
+          );
+          const childRes = appendWizardChildren(
+            spouseRes.people,
+            res.newPerson.id,
+            values.newChildren,
+            spouseRes.draftKeyToId
+          );
+          return { ...proj, people: childRes.people };
         },
         { actionType: 'member_added', detail: values.fullName }
       );

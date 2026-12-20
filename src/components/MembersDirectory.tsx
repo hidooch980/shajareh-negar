@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Briefcase,
+  Heart,
   ChevronDown,
   ChevronUp,
   Edit3,
@@ -21,7 +22,8 @@ import {
 } from 'lucide-react';
 import { Person } from '../types/family';
 import { getProjectPermissions, ProjectPermissions } from '../utils/permissions';
-import { computeGenerations, formatParentNames } from '../utils/treeOps';
+import { computeGenerations, formatParentNames, getSpousesOf } from '../utils/treeOps';
+import { formatSpouseSummary } from '../utils/marriages';
 import {
   formatLifespan,
   generationLabel,
@@ -451,6 +453,19 @@ export const MembersDirectory: React.FC<MembersDirectoryProps> = ({
                         <span className="truncate">فرزند {formatParentNames(people, p)}</span>
                       </div>
                     )}
+                    {p.spouseIds.length > 0 && (() => {
+                      const spouses = getSpousesOf(people, p);
+                      if (spouses.length === 0) return null;
+                      return (
+                        <div className="flex items-center gap-1.5 text-rose-800 dark:text-rose-300 font-medium">
+                          <Heart className="w-3.5 h-3.5 shrink-0 text-rose-500" />
+                          <span className="truncate">
+                            {spouses.length > 1 ? 'همسران: ' : 'همسر: '}
+                            {spouses.map((sp) => formatSpouseSummary(p, sp)).join('، ')}
+                          </span>
+                        </div>
+                      );
+                    })()}
                     {p.occupation && (
                       <div className="flex items-center gap-1.5">
                         <Briefcase className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />

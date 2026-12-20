@@ -686,7 +686,7 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                   );
                 })}
 
-                {/* Spouse connectors */}
+                {/* Spouse connectors (styled by marriage status: married / widowed / divorced) */}
                 {layout.spouseLinks.map((link) => {
                   const isDimmed =
                     lineageSet &&
@@ -694,25 +694,61 @@ export const TreeCanvas: React.FC<TreeCanvasProps> = ({
                     !lineageSet.has(link.personBId);
                   const midX = (link.x1 + link.x2) / 2;
                   const midY = (link.y1 + link.y2) / 2;
+                  const status = link.status ?? 'married';
+                  const strokeColor =
+                    status === 'divorced'
+                      ? '#E11D48'
+                      : status === 'widowed'
+                        ? '#64748B'
+                        : '#C49A45';
+                  const dashArray =
+                    status === 'divorced'
+                      ? '4 4'
+                      : status === 'widowed'
+                        ? '6 4'
+                        : undefined;
+                  const dotFill =
+                    status === 'divorced'
+                      ? '#F59E0B'
+                      : status === 'widowed'
+                        ? '#64748B'
+                        : '#E11D48';
                   return (
-                    <g key={link.id} opacity={isDimmed ? 0.18 : 0.92}>
-                      <line
-                        x1={link.x1}
-                        y1={link.y1}
-                        x2={link.x2}
-                        y2={link.y2}
-                        stroke="#C49A45"
-                        strokeWidth="2.5"
-                      />
+                    <g
+                      key={link.id}
+                      data-marriage-status={status}
+                      opacity={isDimmed ? 0.18 : 0.92}
+                    >
+                      {link.path ? (
+                        <path
+                          d={link.path}
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeWidth="2.2"
+                          strokeDasharray={dashArray}
+                          strokeLinecap="round"
+                        />
+                      ) : (
+                        <line
+                          x1={link.x1}
+                          y1={link.y1}
+                          x2={link.x2}
+                          y2={link.y2}
+                          stroke={strokeColor}
+                          strokeWidth="2.5"
+                          strokeDasharray={dashArray}
+                          strokeLinecap="round"
+                        />
+                      )}
                       <circle
                         cx={midX}
                         cy={midY}
-                        r="6"
+                        r="5.5"
                         fill="#FDFBF7"
-                        stroke="#C49A45"
-                        strokeWidth="2"
+                        stroke={strokeColor}
+                        strokeWidth="1.8"
                       />
-                      <circle cx={midX} cy={midY} r="2.2" fill="#E11D48" />
+                      <circle cx={midX} cy={midY} r="2.1" fill={dotFill} />
                     </g>
                   );
                 })}

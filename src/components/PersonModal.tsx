@@ -4,7 +4,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 const EMPTY_IDS: string[] = [];
 import { Camera, Heart, Plus, Trash2, Upload, Users, X } from 'lucide-react';
-import { Gender, Person, VoiceMemory } from '../types/family';
+import { Gender, MarriageRecord, MarriageStatus, Person, VoiceMemory } from '../types/family';
+import { formatMarriageStatusLabel, formatSpouseOrdinal, getMarriageRecord } from '../utils/marriages';
 import { VoiceMemoryPanel } from './VoiceMemoryPanel';
 import { PersonSearchSelect } from './PersonSearchSelect';
 import { compressImageFile } from '../utils/imageCompress';
@@ -41,6 +42,7 @@ export interface PersonFormValues {
   fatherId: string;
   motherId: string;
   spouseIds: string[];
+  marriages: MarriageRecord[];
   childIds: string[];
   newSpouses: WizardSpouseDraft[];
   newChildren: WizardChildDraft[];
@@ -110,6 +112,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
   const [fatherId, setFatherId] = useState('');
   const [motherId, setMotherId] = useState('');
   const [spouseIds, setSpouseIds] = useState<string[]>([]);
+  const [marriagesBySpouse, setMarriagesBySpouse] = useState<Record<string, MarriageRecord>>({});
   const [childIds, setChildIds] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState('');
   const [nameError, setNameError] = useState('');
@@ -197,7 +200,13 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       const existingMother = initialPerson.parentIds.find((id) => pMap.get(id)?.gender === 'female') ?? '';
       setFatherId(existingFather);
       setMotherId(existingMother);
-      setSpouseIds(initialPerson.spouseIds.filter((id) => pMap.has(id)));
+      const validSids = initialPerson.spouseIds.filter((id) => pMap.has(id));
+      setSpouseIds(validSids);
+      const initMarriages: Record<string, MarriageRecord> = {};
+      for (const sid of validSids) {
+        initMarriages[sid] = getMarriageRecord(initialPerson, sid, pMap.get(sid));
+      }
+      setMarriagesBySpouse(initMarriages);
       setChildIds(people.filter((p) => p.parentIds.includes(initialPerson.id)).map((p) => p.id));
     } else {
       {
@@ -221,6 +230,17 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       setFatherId(defaultFatherId);
       setMotherId(defaultMotherId);
       setSpouseIds([...defaultSpouseIds]);
+      const pMapDefault = new Map(people.map((p) => [p.id, p]));
+      const initDefaultMarriages: Record<string, MarriageRecord> = {};
+      for (const sid of defaultSpouseIds) {
+        const sp = pMapDefault.get(sid);
+        initDefaultMarriages[sid] = {
+          spouseId: sid,
+          status: sp && !sp.isAlive ? 'widowed' : 'married',
+          endDate: sp && !sp.isAlive ? sp.deathDate : undefined,
+        };
+      }
+      setMarriagesBySpouse(initDefaultMarriages);
       setChildIds([...defaultChildIds]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -262,6 +282,66 @@ export const PersonModal: React.FC<PersonModalProps> = ({
     newSpouses
   );
 
+  const peopleById = useMemo(() => new Map(people.map((p) => [p.id, p])), [people]);
+
+  const updateMarriageField = (
+    spouseId: string,
+    patch: Partial<MarriageRecord>
+  ) => {
+    setMarriagesBySpouse((prev) => {
+      const sp = peopleById.get(spouseId);
+      const base: MarriageRecord = prev[spouseId] ?? {
+        spouseId,
+        status: sp && !sp.isAlive ? 'widowed' : 'married',
+        endDate: sp && !sp.isAlive ? sp.deathDate : undefined,
+      };
+      const next: MarriageRecord = { ...base, ...patch, spouseId };
+      if (next.status === 'married') {
+        next.endDate = undefined;
+      }
+      return { ...prev, [spouseId]: next };
+    });
+  };
+
+  const allSpouseOptions = useMemo(() => {
+    const opts: { key: string; label: string; gender: Gender; lastName: string }[] = [];
+    spouseIds.forEach((sid, idx) => {
+      const sp = peopleById.get(sid);
+      if (!sp) return;
+      const rec = marriagesBySpouse[sid] ?? getMarriageRecord({ isAlive, marriages: initialPerson?.marriages }, sid, sp);
+      const statusSuffix =
+        rec.status === 'divorced'
+          ? ' (جداشده)'
+          : !sp.isAlive || rec.status === 'widowed'
+            ? ' (مرحوم)'
+            : '';
+      opts.push({
+        key: sid,
+        label: `${formatSpouseOrdinal(idx)}: ${sp.fullName}${statusSuffix}`,
+        gender: sp.gender,
+        lastName: deriveLastName(sp),
+      });
+    });
+    const baseCount = opts.length;
+    newSpouses.forEach((s, idx) => {
+      if (!s.firstName.trim()) return;
+      const full = composeFullName(s.firstName, s.lastName ?? '');
+      const statusSuffix =
+        s.marriageStatus === 'divorced'
+          ? ' (جداشده)'
+          : s.isAlive === false || s.marriageStatus === 'widowed'
+            ? ' (مرحوم)'
+            : '';
+      opts.push({
+        key: `draft:${s.key}`,
+        label: `${formatSpouseOrdinal(baseCount + idx)}: ${full}${statusSuffix}`,
+        gender: s.gender,
+        lastName: deriveLastName({ fullName: full, lastName: s.lastName }),
+      });
+    });
+    return opts;
+  }, [spouseIds, peopleById, marriagesBySpouse, isAlive, initialPerson, newSpouses]);
+
   const doSave = () => {
     const err = validateStep(0, firstName);
     if (err) {
@@ -281,16 +361,30 @@ export const PersonModal: React.FC<PersonModalProps> = ({
         : newSpouses
             .filter((s) => s.firstName.trim())
             .map((s) => ({
+              key: s.key,
               firstName: s.firstName.trim(),
               lastName: s.lastName?.trim() || undefined,
               gender: s.gender,
               birthYear: s.birthYear?.trim() || undefined,
+              isAlive: s.isAlive ?? true,
+              deathYear: s.isAlive === false ? s.deathYear?.trim() || undefined : undefined,
+              marriageStatus: s.marriageStatus ?? (s.isAlive === false ? 'widowed' : 'married'),
+              marriageDate: s.marriageDate?.trim() || undefined,
+              endDate:
+                (s.marriageStatus ?? (s.isAlive === false ? 'widowed' : 'married')) === 'married'
+                  ? undefined
+                  : s.endDate?.trim() || (s.isAlive === false ? s.deathYear?.trim() : undefined) || undefined,
             })),
       newChildren: isNarratorOnly
         ? []
         : newChildren
             .filter((c) => c.name.trim())
-            .map((c) => ({ name: c.name.trim(), gender: c.gender, birthYear: c.birthYear?.trim() || undefined })),
+            .map((c) => ({
+              name: c.name.trim(),
+              gender: c.gender,
+              birthYear: c.birthYear?.trim() || undefined,
+              otherParentKey: c.otherParentKey || undefined,
+            })),
       nickname: nickname.trim(),
       gender,
       birthDate: birthDate.trim(),
@@ -305,6 +399,16 @@ export const PersonModal: React.FC<PersonModalProps> = ({
       fatherId,
       motherId,
       spouseIds,
+      marriages: spouseIds.map((sid) => {
+        const sp = peopleById.get(sid);
+        return (
+          marriagesBySpouse[sid] ?? {
+            spouseId: sid,
+            status: sp && !sp.isAlive ? 'widowed' : 'married',
+            endDate: sp && !sp.isAlive ? sp.deathDate : undefined,
+          }
+        );
+      }),
       childIds,
     });
   };
@@ -516,79 +620,301 @@ export const PersonModal: React.FC<PersonModalProps> = ({
 
           {step === 1 && (
           <fieldset disabled={!canEditStructure} className="space-y-4 disabled:opacity-65">
-            {/* Inline add new spouse / husband */}
+            {/* Linked spouses with multi-marriage & deceased/divorced status controls */}
+            {spouseIds.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-amber-50/50 dark:bg-amber-950/15 border border-amber-300/60 dark:border-amber-900/40 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900 dark:text-amber-300">
+                    <Heart className="w-4 h-4 text-rose-500" />
+                    همسران ثبت‌شده ({toPersianDigits(spouseIds.length)})
+                  </div>
+                  <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                    وضعیت ازدواج و فوت همسر
+                  </span>
+                </div>
+                {spouseIds.map((sid, idx) => {
+                  const sp = peopleById.get(sid);
+                  if (!sp) return null;
+                  const rec =
+                    marriagesBySpouse[sid] ??
+                    getMarriageRecord({ isAlive, marriages: initialPerson?.marriages }, sid, sp);
+                  const statusLabel = formatMarriageStatusLabel(rec.status, sp.isAlive);
+                  return (
+                    <div
+                      key={sid}
+                      className="p-2.5 rounded-xl bg-white dark:bg-stone-950 border border-amber-200/80 dark:border-stone-800 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-[10px] font-extrabold">
+                            {formatSpouseOrdinal(idx)}
+                          </span>
+                          <span className="text-xs font-bold text-stone-800 dark:text-ivory-100 truncate">
+                            {sp.fullName}
+                          </span>
+                          {!sp.isAlive && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300 text-[10px] font-bold">
+                              مرحوم
+                            </span>
+                          )}
+                          <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                            • {statusLabel}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="حذف پیوند همسر"
+                          disabled={isNarratorOnly}
+                          onClick={() => {
+                            setSpouseIds((prev) => prev.filter((id) => id !== sid));
+                            setMarriagesBySpouse((prev) => {
+                              const next = { ...prev };
+                              delete next[sid];
+                              return next;
+                            });
+                          }}
+                          className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1">
+                        {(
+                          [
+                            { id: 'married', label: 'همسر فعلی', active: 'bg-emerald-700 text-white border-emerald-700' },
+                            { id: 'widowed', label: 'فوت همسر', active: 'bg-stone-700 text-white border-stone-700' },
+                            { id: 'divorced', label: 'جداشده', active: 'bg-rose-700 text-white border-rose-700' },
+                          ] as { id: MarriageStatus; label: string; active: string }[]
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={isNarratorOnly}
+                            onClick={() => updateMarriageField(sid, { status: opt.id })}
+                            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-colors ${
+                              rec.status === opt.id
+                                ? opt.active
+                                : 'bg-ivory-50 dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={rec.marriageDate ?? ''}
+                          disabled={isNarratorOnly}
+                          onChange={(e) => updateMarriageField(sid, { marriageDate: e.target.value })}
+                          placeholder="سال ازدواج (اختیاری)"
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                        />
+                        {rec.status !== 'married' && (
+                          <input
+                            type="text"
+                            value={rec.endDate ?? ''}
+                            disabled={isNarratorOnly}
+                            onChange={(e) => updateMarriageField(sid, { endDate: e.target.value })}
+                            placeholder={rec.status === 'widowed' ? 'سال فوت همسر (اختیاری)' : 'سال جدایی (اختیاری)'}
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                          />
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Inline add new spouse / husband (supports multiple spouses & deceased/divorced status) */}
             <div className="p-3.5 rounded-2xl bg-rose-50/45 dark:bg-rose-950/20 border border-rose-300/60 dark:border-rose-900/50 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-900 dark:text-rose-300">
                   <Heart className="w-4 h-4 text-rose-500" />
-                  {gender === 'female' ? 'افزودن شوهر / همسر جدید' : 'افزودن همسر جدید'}
+                  {gender === 'female' ? 'افزودن شوهر / همسر جدید' : 'افزودن همسر جدید (چندهمسری)'}
                 </div>
                 <span className="text-[10px] text-stone-500 dark:text-stone-400">
                   اگر هنوز در شجره‌نامه ثبت نشده است
                 </span>
               </div>
-              {newSpouses.map((s, idx) => (
-                <div key={s.key} className="space-y-2 p-2.5 rounded-xl bg-white dark:bg-stone-950 border border-rose-200/80 dark:border-stone-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
-                      همسر جدید {toPersianDigits(idx + 1)}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="حذف همسر جدید"
-                      onClick={() => setNewSpouses((prev) => prev.filter((x) => x.key !== s.key))}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={s.firstName}
-                      aria-label="نام همسر"
-                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, firstName: e.target.value } : x)))}
-                      placeholder={gender === 'female' ? 'نام شوهر (مثلاً: احمد)' : 'نام همسر (مثلاً: فاطمه)'}
-                      className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-                    />
-                    <input
-                      type="text"
-                      value={s.lastName ?? ''}
-                      aria-label="نام خانوادگی همسر"
-                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, lastName: e.target.value } : x)))}
-                      placeholder="نام خانوادگی (اختیاری)"
-                      className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-                    />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="grid grid-cols-2 gap-1">
-                      {(['male', 'female'] as const).map((g) => (
+              {newSpouses.map((s, idx) => {
+                const isDeceased = s.isAlive === false;
+                const mStatus: MarriageStatus = s.marriageStatus ?? (isDeceased ? 'widowed' : 'married');
+                return (
+                  <div key={s.key} className="space-y-2.5 p-2.5 rounded-xl bg-white dark:bg-stone-950 border border-rose-200/80 dark:border-stone-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300">
+                        {formatSpouseOrdinal(spouseIds.length + idx)} (جدید)
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="حذف همسر جدید"
+                        onClick={() => setNewSpouses((prev) => prev.filter((x) => x.key !== s.key))}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={s.firstName}
+                        aria-label="نام همسر"
+                        onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, firstName: e.target.value } : x)))}
+                        placeholder={gender === 'female' ? 'نام شوهر (مثلاً: احمد)' : 'نام همسر (مثلاً: فاطمه)'}
+                        className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                      />
+                      <input
+                        type="text"
+                        value={s.lastName ?? ''}
+                        aria-label="نام خانوادگی همسر"
+                        onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, lastName: e.target.value } : x)))}
+                        placeholder="نام خانوادگی (اختیاری)"
+                        className="w-full px-3 py-2 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['male', 'female'] as const).map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, gender: g } : x)))}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border ${
+                              s.gender === g
+                                ? g === 'male' ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-rose-700 text-white border-rose-700'
+                                : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                            }`}
+                          >
+                            {g === 'male' ? 'مرد' : 'زن'}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1 flex-1 min-w-[10rem]">
                         <button
-                          key={g}
                           type="button"
-                          onClick={() => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, gender: g } : x)))}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
-                            s.gender === g
-                              ? g === 'male' ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-rose-700 text-white border-rose-700'
-                              : 'bg-white dark:bg-stone-950 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                          onClick={() =>
+                            setNewSpouses((prev) =>
+                              prev.map((x) =>
+                                x.key === s.key
+                                  ? {
+                                      ...x,
+                                      isAlive: true,
+                                      deathYear: '',
+                                      marriageStatus: x.marriageStatus === 'widowed' ? 'married' : x.marriageStatus ?? 'married',
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border ${
+                            !isDeceased
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
                           }`}
                         >
-                          {g === 'male' ? 'مرد' : 'زن'}
+                          در قید حیات
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewSpouses((prev) =>
+                              prev.map((x) =>
+                                x.key === s.key
+                                  ? {
+                                      ...x,
+                                      isAlive: false,
+                                      marriageStatus: x.marriageStatus === 'divorced' ? 'divorced' : 'widowed',
+                                    }
+                                  : x
+                              )
+                            )
+                          }
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border ${
+                            isDeceased
+                              ? 'bg-stone-700 text-white border-stone-700'
+                              : 'bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                          }`}
+                        >
+                          مرحوم (فوت‌شده)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'married', label: 'همسر فعلی', active: 'bg-emerald-700 text-white border-emerald-700' },
+                          { id: 'widowed', label: 'فوت همسر', active: 'bg-stone-700 text-white border-stone-700' },
+                          { id: 'divorced', label: 'جداشده', active: 'bg-rose-700 text-white border-rose-700' },
+                        ] as { id: MarriageStatus; label: string; active: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setNewSpouses((prev) =>
+                              prev.map((x) => (x.key === s.key ? { ...x, marriageStatus: opt.id } : x))
+                            )
+                          }
+                          className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border ${
+                            mStatus === opt.id
+                              ? opt.active
+                              : 'bg-ivory-50 dark:bg-stone-900 text-stone-600 dark:text-stone-300 border-ivory-300 dark:border-stone-700'
+                          }`}
+                        >
+                          {opt.label}
                         </button>
                       ))}
                     </div>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={s.birthYear ?? ''}
-                      aria-label="سال تولد همسر"
-                      onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, birthYear: e.target.value } : x)))}
-                      placeholder="سال تولد (اختیاری)"
-                      className="flex-1 min-w-[7rem] px-3 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
-                    />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={s.birthYear ?? ''}
+                        aria-label="سال تولد همسر"
+                        onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, birthYear: e.target.value } : x)))}
+                        placeholder="سال تولد (اختیاری)"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                      />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={s.marriageDate ?? ''}
+                        aria-label="سال ازدواج"
+                        onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, marriageDate: e.target.value } : x)))}
+                        placeholder="سال ازدواج (اختیاری)"
+                        className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                      />
+                      {isDeceased ? (
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={s.deathYear ?? ''}
+                          aria-label="سال فوت همسر"
+                          onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, deathYear: e.target.value } : x)))}
+                          placeholder="سال فوت (اختیاری)"
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                        />
+                      ) : mStatus !== 'married' ? (
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={s.endDate ?? ''}
+                          aria-label="سال جدایی یا فوت"
+                          onChange={(e) => setNewSpouses((prev) => prev.map((x) => (x.key === s.key ? { ...x, endDate: e.target.value } : x)))}
+                          placeholder={mStatus === 'divorced' ? 'سال جدایی (اختیاری)' : 'سال فوت (اختیاری)'}
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                        />
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               <button
                 type="button"
                 disabled={isNarratorOnly}
@@ -601,6 +927,11 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                       lastName: '',
                       gender: gender === 'female' ? 'male' : 'female',
                       birthYear: '',
+                      isAlive: true,
+                      deathYear: '',
+                      marriageStatus: 'married',
+                      marriageDate: '',
+                      endDate: '',
                     },
                   ])
                 }
@@ -609,7 +940,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                 <Plus className="w-4 h-4" />
                 {newSpouses.length === 0
                   ? gender === 'female' ? 'افزودن شوهر / همسر جدید' : 'افزودن همسر جدید'
-                  : 'افزودن همسر دیگر'}
+                  : 'افزودن همسر جدید دیگر'}
               </button>
             </div>
 
@@ -727,6 +1058,30 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                   >
                     <X className="w-4 h-4" />
                   </button>
+                  {allSpouseOptions.length >= 2 && (
+                    <div className="w-full flex items-center gap-2 pt-1 border-t border-ivory-200/70 dark:border-stone-800/80">
+                      <label className="text-[11px] font-bold text-stone-600 dark:text-stone-400 shrink-0">
+                        والد دوم (همسر):
+                      </label>
+                      <select
+                        value={c.otherParentKey ?? allSpouseOptions[0].key}
+                        aria-label="انتخاب والد دوم فرزند"
+                        onChange={(e) =>
+                          setNewChildren((prev) =>
+                            prev.map((x) => (x.key === c.key ? { ...x, otherParentKey: e.target.value } : x))
+                          )
+                        }
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-ivory-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs font-semibold text-stone-800 dark:text-ivory-100 focus:outline-none focus:ring-2 focus:ring-emerald-700/40"
+                      >
+                        {allSpouseOptions.map((opt) => (
+                          <option key={opt.key} value={opt.key}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        <option value="__none__">نامشخص (بدون والد دوم)</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               ))}
               <button
@@ -734,7 +1089,7 @@ export const PersonModal: React.FC<PersonModalProps> = ({
                 onClick={() =>
                   setNewChildren((prev) => [
                     ...prev,
-                    { key: 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', gender: 'male', birthYear: '' },
+                    { key: 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: '', gender: 'male', birthYear: '', otherParentKey: allSpouseOptions.length >= 2 ? allSpouseOptions[0].key : undefined },
                   ])
                 }
                 className="w-full inline-flex items-center justify-center gap-1.5 py-3 rounded-xl border-2 border-dashed border-emerald-700/40 text-emerald-800 dark:text-emerald-300 text-sm font-bold hover:bg-emerald-50 dark:hover:bg-emerald-950/30"

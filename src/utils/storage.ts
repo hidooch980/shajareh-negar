@@ -1,4 +1,5 @@
-import { BookSettings, FamilyProject, GalleryItem, Person, VoiceMemory } from '../types/family';
+import { BookSettings, FamilyProject, GalleryItem, MarriageRecord, Person, VoiceMemory } from '../types/family';
+import { isValidMarriageStatus, sanitizeMarriages } from './marriages';
 
 export const LEGACY_STORAGE_KEYS = ['shajareh_negar_projects_v1', 'shajareh_negar_v1'] as const;
 export const LEGACY_ACTIVE_KEY = 'shajareh_negar_active_v1';
@@ -101,6 +102,27 @@ export function createEmptyProject(name = 'شجره‌نامه جدید'): Famil
   };
 }
 
+
+function parseMarriages(raw: unknown): MarriageRecord[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const list: MarriageRecord[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const m = item as Record<string, unknown>;
+    if (typeof m.spouseId !== 'string' || !m.spouseId.trim()) continue;
+    const status = isValidMarriageStatus(m.status) ? m.status : 'married';
+    const marriageDate = typeof m.marriageDate === 'string' && m.marriageDate.trim() ? m.marriageDate.trim() : undefined;
+    const endDate = status !== 'married' && typeof m.endDate === 'string' && m.endDate.trim() ? m.endDate.trim() : undefined;
+    list.push({
+      spouseId: m.spouseId.trim(),
+      status,
+      ...(marriageDate ? { marriageDate } : {}),
+      ...(endDate ? { endDate } : {}),
+    });
+  }
+  return list.length > 0 ? list : undefined;
+}
+
 function parseVoiceMemories(raw: unknown): VoiceMemory[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const list: VoiceMemory[] = [];
@@ -161,15 +183,20 @@ export function validateProjectPayload(raw: unknown): FamilyProject | null {
       spouseIds: Array.isArray(p.spouseIds)
         ? p.spouseIds.filter((x): x is string => typeof x === 'string')
         : [],
+      marriages: parseMarriages(p.marriages),
     });
   }
 
   // Strip self-references, duplicate links, and dangling member IDs for graph integrity
-  const people: Person[] = rawPeople.map((p) => ({
-    ...p,
-    parentIds: [...new Set(p.parentIds)].filter((id) => id !== p.id && seenIds.has(id)).slice(0, 2),
-    spouseIds: [...new Set(p.spouseIds)].filter((id) => id !== p.id && seenIds.has(id)),
-  }));
+  const people: Person[] = rawPeople.map((p) => {
+    const cleanSpouseIds = [...new Set(p.spouseIds)].filter((id) => id !== p.id && seenIds.has(id));
+    return {
+      ...p,
+      parentIds: [...new Set(p.parentIds)].filter((id) => id !== p.id && seenIds.has(id)).slice(0, 2),
+      spouseIds: cleanSpouseIds,
+      marriages: sanitizeMarriages(p.marriages, cleanSpouseIds),
+    };
+  });
 
   const gallery: GalleryItem[] = [];
   if (Array.isArray(obj.gallery)) {

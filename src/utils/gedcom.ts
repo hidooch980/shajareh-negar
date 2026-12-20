@@ -1,4 +1,5 @@
-import { FamilyProject, Gender, Person } from '../types/family';
+import { FamilyProject, Gender, MarriageRecord, Person } from '../types/family';
+import { getEffectiveMarriageStatus, getMarriageRecord, sanitizeMarriages } from './marriages';
 import { createBlankPerson } from './treeOps';
 
 export interface GedcomParseResult {
@@ -213,6 +214,26 @@ export function exportProjectToGedcom(project: FamilyProject): string {
     if (fam.wifeId) {
       lines.push(`1 WIFE ${indiIdByPersonId.get(fam.wifeId)}`);
     }
+    if (fam.husbId && fam.wifeId) {
+      const husb = personById.get(fam.husbId);
+      const wife = personById.get(fam.wifeId);
+      if (husb && wife) {
+        const rec = getMarriageRecord(husb, wife.id, wife);
+        const effStatus = getEffectiveMarriageStatus(husb, wife);
+        if (rec.marriageDate || effStatus === 'married' || effStatus === 'widowed') {
+          lines.push('1 MARR');
+          if (rec.marriageDate) {
+            lines.push(`2 DATE ${sanitizeSingleLine(rec.marriageDate)}`);
+          }
+        }
+        if (effStatus === 'divorced') {
+          lines.push('1 DIV');
+          if (rec.endDate) {
+            lines.push(`2 DATE ${sanitizeSingleLine(rec.endDate)}`);
+          }
+        }
+      }
+    }
     for (const childId of fam.childIds) {
       lines.push(`1 CHIL ${indiIdByPersonId.get(childId)}`);
     }
@@ -242,6 +263,9 @@ interface RawFam {
   husb?: string;
   wife?: string;
   children: string[];
+  marriageDate?: string;
+  divorced?: boolean;
+  divorceDate?: string;
 }
 
 /**
@@ -257,6 +281,7 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
   const fams = new Map<string, RawFam>();
 
   let currentSection: 'NONE' | 'INDI' | 'FAM' | 'OTHER' = 'NONE';
+  let currentFamSubTag = '';
   let currentIndi: RawIndi | null = null;
   let currentFam: RawFam | null = null;
   let currentLevel1Tag = '';
@@ -370,10 +395,15 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
       }
     } else if (currentSection === 'FAM' && currentFam) {
       if (level === 1) {
+        currentFamSubTag = tag;
         const ref = value.trim();
         if (tag === 'HUSB' && ref) currentFam.husb = ref;
         else if (tag === 'WIFE' && ref) currentFam.wife = ref;
         else if (tag === 'CHIL' && ref) currentFam.children.push(ref);
+        else if (tag === 'DIV') currentFam.divorced = true;
+      } else if (level === 2 && tag === 'DATE' && value.trim()) {
+        if (currentFamSubTag === 'MARR') currentFam.marriageDate = value.trim();
+        else if (currentFamSubTag === 'DIV') currentFam.divorceDate = value.trim();
       }
     }
   }
@@ -413,6 +443,31 @@ export function parseGedcomToPeople(gedcomText: string): GedcomParseResult {
     if (husb && wife && husb.id !== wife.id) {
       if (!husb.spouseIds.includes(wife.id)) husb.spouseIds.push(wife.id);
       if (!wife.spouseIds.includes(husb.id)) wife.spouseIds.push(husb.id);
+      const status: MarriageRecord['status'] = fam.divorced
+        ? 'divorced'
+        : !husb.isAlive || !wife.isAlive
+          ? 'widowed'
+          : 'married';
+      const hasMeta =
+        Boolean(fam.marriageDate) ||
+        Boolean(fam.divorceDate) ||
+        status !== 'married';
+      if (hasMeta) {
+        const husbRec: MarriageRecord = {
+          spouseId: wife.id,
+          status,
+          ...(fam.marriageDate ? { marriageDate: fam.marriageDate } : {}),
+          ...(status === 'divorced' && fam.divorceDate ? { endDate: fam.divorceDate } : {}),
+        };
+        const wifeRec: MarriageRecord = {
+          spouseId: husb.id,
+          status,
+          ...(fam.marriageDate ? { marriageDate: fam.marriageDate } : {}),
+          ...(status === 'divorced' && fam.divorceDate ? { endDate: fam.divorceDate } : {}),
+        };
+        husb.marriages = sanitizeMarriages([...(husb.marriages ?? []), husbRec], husb.spouseIds);
+        wife.marriages = sanitizeMarriages([...(wife.marriages ?? []), wifeRec], wife.spouseIds);
+      }
     }
 
     const parentIds: string[] = [];
